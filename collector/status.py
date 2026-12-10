@@ -1,0 +1,106 @@
+"""사이트별 수집 상태, 차단 쉬는 시간, 알림 필요 여부."""
+from datetime import datetime, timedelta
+
+from .store import Store
+from .timeutil import KST, fmt, now_kst
+
+BLOCK_MINUTES = 60
+ALERT_AFTER_MINUTES = 30
+DELAYED_AFTER_MINUTES = 20
+
+_EMPTY = {"last_success": None, "last_failure": None, "failing_since": None,
+          "consecutive_failures": 0, "blocked_until": None, "last_error": None}
+
+
+def _parse(s):
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s)
+    except (ValueError, TypeError):
+        return None
+    return dt.replace(tzinfo=KST) if dt.tzinfo is None else dt.astimezone(KST)
+
+
+class Status:
+    def __init__(self, store: Store, clock=now_kst):
+        self.store = store
+        self.clock = clock
+
+    def _all(self) -> dict:
+        d = self.store.read_json("status.json", {})
+        return d if isinstance(d, dict) else {}
+
+    def _update(self, site: str, fn) -> None:
+        data = self._all()
+        rec = {**_EMPTY, **(data.get(site) if isinstance(data.get(site), dict) else {})}
+        fn(rec)
+        data[site] = rec
+        self.store.write_json("status.json", data)
+
+    def ok(self, site: str) -> None:
+        now = fmt(self.clock())
+
+        def f(r):
+            r.update(last_success=now, failing_since=None, consecutive_failures=0,
+                     blocked_until=None, last_error=None)
+        self._update(site, f)
+
+    def fail(self, site: str, error: str) -> None:
+        now = fmt(self.clock())
+
+        def f(r):
+            if not r["failing_since"]:
+                r["failing_since"] = now
+            r["consecutive_failures"] = int(r["consecutive_failures"] or 0) + 1
+            r["last_failure"] = now
+            r["last_error"] = error
+        self._update(site, f)
+
+    def blocked(self, site: str, error: str) -> None:
+        self.fail(site, error)
+        until = fmt(self.clock() + timedelta(minutes=BLOCK_MINUTES))
+        self._update(site, lambda r: r.update(blocked_until=until))
+
+    def _is_blocked(self, rec: dict) -> bool:
+        until = _parse(rec.get("blocked_until"))
+        return until is not None and self.clock() < until
+
+    def can_request(self, site: str) -> bool:
+        return not self._is_blocked(self._all().get(site) or {})
+
+    def summary(self) -> dict:
+        now = self.clock()
+        out = {}
+        for site, rec in self._all().items():
+            if not isinstance(rec, dict):
+                continue
+            last = _parse(rec.get("last_success"))
+            if self._is_blocked(rec):
+                st = "blocked"
+            elif last is None or now - last > timedelta(minutes=DELAYED_AFTER_MINUTES):
+                st = "delayed"
+            else:
+                st = "ok"
+            out[site] = {"status": st, "last_success": rec.get("last_success")}
+        return out
+
+    def alerts_needed(self) -> list:
+        now = self.clock()
+        res = []
+        for site, rec in self._all().items():
+            if not isinstance(rec, dict):
+                continue
+            since = _parse(rec.get("failing_since"))
+            blocked = self._is_blocked(rec)
+            is_open = blocked or (since is not None and now - since >= timedelta(minutes=ALERT_AFTER_MINUTES))
+            body = (f"{site} 수집 문제입니다.\n"
+                    f"- 상태: {'차단 중' if blocked else '실패 지속'}\n"
+                    f"- 마지막 오류: {rec.get('last_error') or '-'}\n"
+                    f"- 실패 시작: {rec.get('failing_since') or '-'}\n"
+                    f"- 마지막 실패: {rec.get('last_failure') or '-'}\n"
+                    f"- 마지막 성공: {rec.get('last_success') or '-'}\n"
+                    f"- 차단 해제 예정: {rec.get('blocked_until') or '-'}")
+            res.append({"key": f"source-{site}", "title": f"[수집 문제] {site} 30분 이상 실패",
+                        "body": body, "open": is_open})
+        return res
