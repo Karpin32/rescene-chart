@@ -45,9 +45,12 @@ def _short(e: Exception) -> str:
 
 
 def _is_rescene(e: dict) -> bool:
+    """아티스트 번호가 있으면 번호로만 판정(멤버 솔로 제외), 없을 때만 이름으로."""
+    ids = [str(a) for a in e.get("artist_ids") or []]
+    if ids:
+        return RESCENE_ARTIST_ID in ids
     artist = str(e.get("artist", "")).lower()
-    return (RESCENE_ARTIST_ID in [str(a) for a in e.get("artist_ids") or []]
-            or any(w in artist for w in _RESCENE_WORDS))
+    return any(w in artist for w in _RESCENE_WORDS)
 
 
 class _Run:
@@ -93,21 +96,22 @@ class _Run:
         got = _kst(data["rank_time"])
         if job.platform is None:  # 시간 그래프는 5분마다 갱신되므로 시 단위로 비교
             got = got.replace(minute=0)
+        # 사이트 키는 요청 성공 여부, 차트 키(job.name)는 정각 갱신 여부를 따로 기록한다.
+        self.status.ok(site)
         if got == hour:
-            self.status.ok(site)
             if job.platform is None:
                 self.store.save_hour_graph(data)
             elif self.store.save_snapshot(data):
                 self._record_ranks(data, job.platform)
+            self.status.ok(job.name)
             self.res["done"].append(job.name)
         elif got > hour or self.slot.minute < GIVE_UP_MINUTE:
-            self.status.ok(site)  # 사이트는 응답함. 다음 구간에 다시 시도
-            self.res["skipped"].append(f"{job.name}:pending")
+            self.res["skipped"].append(f"{job.name}:pending")  # 다음 구간에 다시 시도
         elif hour.hour in DAWN_HOURS:
-            self.status.ok(site)
+            self.status.ok(job.name)
             self.res["done"].append(f"{job.name}:no_update")
         else:
-            self.status.fail(site, "stale")
+            self.status.fail(job.name, "stale")
             self.res["failed"].append(job.name)
 
     def _record_ranks(self, snap: dict, platform: str) -> None:

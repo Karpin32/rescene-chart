@@ -138,10 +138,10 @@ class CollectTest(unittest.TestCase):
             self.assertIsNone(self.site("melon").get("last_error"))
         res = self.run_at(23, 15)
         self.assertTrue({*HOURLY, "melon_hot100_graph"} <= set(res["failed"]))
-        # 멜론은 같은 구간의 5분 그래프 성공(status.ok)이 last_error를 지우므로 실패 시각으로 확인
-        self.assertEqual(self.site("melon")["last_failure"], "2026-12-10T23:15+09:00")
-        self.assertEqual(self.site("flo")["last_error"], "stale")
-        self.assertEqual(self.site("bugs")["last_error"], "stale")
+        for c in (*HOURLY, "melon_hot100_graph"):  # 지연은 차트 키에 기록
+            self.assertEqual(self.site(c)["last_error"], "stale", c)
+        for site in ("melon", "bugs", "flo"):  # 사이트 키는 요청 성공 여부만
+            self.assertIsNone(self.site(site)["last_error"], site)
         for c in HOURLY:
             self.assertFalse(self.exists(f"charts/{c}/2026-12-10/23.json"), c)
         self.assertFalse(self.exists("hour_graph/2026-12-10/23.json"))
@@ -157,6 +157,24 @@ class CollectTest(unittest.TestCase):
         self.assertIsNone(self.site("melon").get("last_error"))
         self.assertFalse(any(k.startswith("source-") for k in self.read("alerts_state.json", {})))
         self.assertFalse(self.exists("charts/melon_top100/2026-12-10/03.json"))
+        self.assertIsNone(self.site("melon_top100")["failing_since"])
+        self.assertFalse(any(a["open"] for a in self.status.alerts_needed()))
+
+    def test_stale_chart_across_hours_opens_alert(self):
+        self.net.bodies = fixtures(hour="21:00")
+        self.assertIn("melon_top100", self.run_at(22, 15)["failed"])
+        for m in (0, 5, 10):  # 다음 시각 pending 동안 5분 그래프는 성공
+            res = self.run_at(23, m)
+            self.assertIn("five", res["done"])
+            self.assertIn("melon_top100:pending", res["skipped"])
+        res = self.run_at(23, 15)
+        self.assertIn("melon_top100", res["failed"])
+        self.assertEqual(self.site("melon_top100")["failing_since"], "2026-12-10T22:15+09:00")
+        wanted = {a["key"]: a["open"] for a in self.status.alerts_needed()}
+        self.assertTrue(wanted["source-melon_top100"])
+        self.assertFalse(wanted["source-melon"])
+        self.assertIn("source-melon_top100", self.read("alerts_state.json", {}))
+        self.assertIn("melon_top100", self.read("latest.json")["sources"])
 
     def test_hourly_skips_already_saved(self):
         self.run_at(22, 0)
@@ -235,15 +253,24 @@ class CollectTest(unittest.TestCase):
         self.assertTrue(res["failed"])
 
     def test_unregistered_rescene_song_recorded(self):
-        # HOT100 D100 fixture: 목록에 없는 "Magic"(RESCENE, 604050537), "사랑해볼래, 나"(미나미 of RESCENE, 603959458)
+        # HOT100 D100 fixture: 목록에 없는 "Magic"(RESCENE 3709231, 604050537)
         self.run_at(22, 0)
         unreg = self.read("latest.json")["unregistered"]
-        self.assertEqual([u["song_id"] for u in unreg], ["604050537", "603959458"])
+        self.assertEqual([u["song_id"] for u in unreg], ["604050537"])
         self.assertEqual(unreg[0]["first_seen"], "2026-12-10T22:00+09:00")
         self.assertIn("unregistered-604050537", self.read("alerts_state.json", {}))
         self.net.bodies = fixtures(hour="23:00")
         self.run_at(23, 0)
         self.assertEqual(self.read("latest.json")["unregistered"], unreg)
+
+    def test_member_solo_not_flagged_unregistered(self):
+        # "사랑해볼래, 나" (603959458): 아티스트명 "미나미 of RESCENE", 번호 3709922 (리센느 번호 아님)
+        row = next(r for r in json.loads(raw("melon_hot100_d100.json"))["response"]["SONGLIST"]
+                   if r["SONGID"] == "603959458")
+        self.assertNotIn("3709231", [a["ARTISTID"] for a in row["ARTISTLIST"]])
+        self.run_at(22, 0)
+        self.assertNotIn("603959458", [u["song_id"] for u in self.read("unregistered.json", [])])
+        self.assertNotIn("unregistered-603959458", self.read("alerts_state.json", {}))
 
     def test_rank_five_records_and_discovered_ids(self):
         def yoyo(d):
