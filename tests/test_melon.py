@@ -9,7 +9,6 @@ from collector.sources.melon import (
     HOT100_D100, HOUR_GRAPH)
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
-PRED = os.path.join(FIX, "melon_report_predicted.json")
 
 
 def read(name):
@@ -114,15 +113,25 @@ class MelonParseTest(unittest.TestCase):
     def test_report_prediction_by_label(self):
         d = read_json("melon_report.json")
         rc = d["response"]["RANKCHART"]
-        rc["XLABELS"][-1]["XLABEL"] = "예측"
-        rc["DATA"][-1]["VALUE"] = 2
-        p = parse_report(d)["prediction"]
-        self.assertEqual(p, {"label": "예측", "rank": 2})
+        rc["XLABELS"].append({"XLABEL": "예측", "HIGHLIGHTING": False})
+        rc["PREDICTEDDATA"] = [{"XINDEX": 8, "VALUE": 2}]
+        r = parse_report(d)
+        self.assertEqual(r["prediction"], {"label": "예측", "rank": 2})
+        self.assertEqual(len(r["rank_history"]), 8)
 
-    @unittest.skipUnless(os.path.exists(PRED), "예측 fixture 없음 (컨트롤러가 :30~:50에 받음)")
+    def test_report_no_prediction_without_predicteddata(self):
+        d = read_json("melon_report.json")
+        d["response"]["RANKCHART"]["XLABELS"].append({"XLABEL": "예측"})
+        self.assertIsNone(parse_report(d)["prediction"])
+
     def test_report_prediction_present(self):
         r = parse_report(read_json("melon_report_predicted.json"))
         self.assertIsInstance(r["prediction"]["rank"], int)
+        self.assertEqual(r["prediction"]["rank"], 1)
+        labels = [h["label"] for h in r["rank_history"]]
+        self.assertNotIn("예측", labels)
+        self.assertEqual(labels[-1], "현재")
+        self.assertEqual(len(labels), 7)
 
     def test_parse_errors_on_missing_keys(self):
         with self.assertRaises(ParseError):

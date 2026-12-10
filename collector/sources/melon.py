@@ -192,26 +192,26 @@ def parse_hour_graph(data: dict) -> dict:
 
 # ---------- 곡별 리포트 ----------
 def _split_prediction(rank_chart: dict, labels: list[str], values: dict):
-    """예측 규칙 (실제 예측 응답 fixture를 받은 뒤 이 함수만 고친다).
+    """예측 규칙 (실제 응답 구조 기준).
 
-    RANKCHART에 PREDICTEDDATA가 있거나 마지막 라벨이 "예측"이면 예측.
-    반환: (예측 dict 또는 None, 실제 순위로 볼 라벨 수)
+    PREDICTEDDATA 항목 중 XINDEX가 "예측" 라벨을 가리키는 것이 예측이다.
+    PREDICTEDDATA에만 있는 다른 지점(예: "현재")은 DATA에 값이 없을 때만 채운다.
+    반환: (예측 dict 또는 None, 순위 기록에 쓸 라벨 수, 보충된 값 dict)
     """
     n = len(labels)
     pd = rank_chart.get("PREDICTEDDATA")
-    if pd:
-        item = pd[-1] if isinstance(pd, list) else pd
-        rank = _int_or_none(item.get("VALUE") if isinstance(item, dict) else item)
-        if rank is None:
-            raise ParseError("PREDICTEDDATA 순위 해석 실패")
-        label = labels[-1] if labels and labels[-1] == "예측" else "예측"
-        return {"label": label, "rank": rank}, (n - 1 if labels and labels[-1] == "예측" else n)
-    if labels and labels[-1] == "예측":
-        rank = values.get(n - 1)
-        if rank is None:
-            raise ParseError("예측 순위 없음")
-        return {"label": "예측", "rank": rank}, n - 1
-    return None, n
+    if not pd or "예측" not in labels:
+        return None, n, values
+    pi = labels.index("예측")
+    points = {int(d["XINDEX"]): _int_or_none(d.get("VALUE")) for d in pd}
+    rank = points.get(pi)
+    if rank is None:
+        raise ParseError("예측 순위 없음")
+    merged = dict(values)
+    for i, v in points.items():
+        if i != pi and merged.get(i) is None:
+            merged[i] = v
+    return {"label": "예측", "rank": rank}, pi, merged
 
 
 @_wrap
@@ -228,7 +228,7 @@ def parse_report(data: dict, day: str | None = None) -> dict:
     if not labels:
         raise ParseError("RANKCHART 라벨 없음")
     values = {int(d["XINDEX"]): _int_or_none(d.get("VALUE")) for d in rc["DATA"]}
-    prediction, n_real = _split_prediction(rc, labels, values)
+    prediction, n_real, values = _split_prediction(rc, labels, values)
     history = [{"label": labels[i], "rank": values.get(i)} for i in range(n_real)]
     yc = resp["YESTERCHARTINFO"]
     first = yc.get("FIRSTINFOVALUE")
