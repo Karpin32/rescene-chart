@@ -55,6 +55,14 @@ class StoreTest(unittest.TestCase):
                                     "x_labels": [], "ent_x_labels": [], "songs": []})
         self.assertTrue(os.path.exists(self.p("hour_graph", "2026-12-10", "22.json")))
 
+    def test_has_hour_graph(self):
+        hour = datetime(2026, 12, 10, 22, 0, tzinfo=KST)
+        self.assertFalse(self.store.has_hour_graph(hour))
+        self.store.save_hour_graph({"chart": "melon_hot100_graph", "rank_time": "2026-12-10T22:05+09:00",
+                                    "x_labels": [], "ent_x_labels": [], "songs": []})
+        self.assertTrue(self.store.has_hour_graph(hour))
+        self.assertFalse(self.store.has_hour_graph(datetime(2026, 12, 10, 21, 0, tzinfo=KST)))
+
     def test_append_report_dedup_same_slot(self):
         r = {"song_id": "9", "recent_time": "2026-12-10T22:00+09:00", "listeners": 10}
         slot = datetime(2026, 12, 10, 22, 10, tzinfo=KST)
