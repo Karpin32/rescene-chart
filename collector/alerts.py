@@ -119,6 +119,13 @@ class Alerts:
             else:
                 self._close(w["key"], w["title"])
 
+    def auth_problem(self, key: str, title: str, body: str) -> None:
+        """로그인 문제 알림. key마다 한 번만 열고, 회복하면 auth_recovered가 닫는다."""
+        self._open(key, title, body)
+
+    def auth_recovered(self, key: str, title: str) -> None:
+        self._close(key, title)
+
     def unregistered(self, song_id: str, title: str) -> None:
         """등록 안 된 곡 발견 알림. 곡마다 한 번만 열고 자동으로 닫지 않는다."""
         self._open(f"unregistered-{song_id}", f"[미등록 곡] {title} ({song_id})",

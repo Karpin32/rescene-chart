@@ -2,9 +2,16 @@
 from collector.songs import best_rank, match_entry
 from collector.timeutil import fmt
 
-# 순위표 차트 키 -> songs.json 번호 목록 이름 (지니는 나중 Task에서 추가)
+# 순위표 차트 키 -> songs.json 번호 목록 이름
 RANK_CHARTS = {"melon_top100": "melon", "melon_realtime": "melon", "melon_hot100_d100": "melon",
-               "bugs_realtime": "bugs", "flo_24h": "flo"}
+               "bugs_realtime": "bugs", "flo_24h": "flo", "genie_realtime": "genie"}
+# platforms 항목의 차트 키 -> (플랫폼, 정각이면 False/일간이면 True). 순서가 출력 순서다.
+PLATFORM_CHARTS = {"melon_top100": ("melon", False), "melon_daily": ("melon", True),
+                   "genie_realtime": ("genie", False), "genie_daily": ("genie", True),
+                   "flo_24h": ("flo", False), "vibe_today": ("vibe", True),
+                   "bugs_realtime": ("bugs", False), "bugs_daily": ("bugs", True),
+                   "apple_kr": ("apple", True), "spotify_kr_daily": ("spotify", True)}
+YOUTUBE_KEY = "youtube_kr_weekly"
 NOTICE = "멜론·벅스·플로의 데이터이며 각 서비스와 제휴 관계가 아닙니다."
 FRESH_FIELDS = ("listeners", "prediction", "five")
 
@@ -17,6 +24,29 @@ def _chart_ranks(snap, songs, platform) -> dict:
         if s is not None:
             found.setdefault(s["key"], []).append(e)
     return {k: best_rank(es) for k, es in found.items()}
+
+
+def _cell(rank_time: str, e) -> dict | None:
+    return {"rank": e["rank"], "rank_change": e["rank_change"], "rank_time": rank_time} if e else None
+
+
+def _youtube_cell(store, song) -> dict | None:
+    """유튜브 주간 차트는 자동 수집하지 않는다. Task 14가 manual/youtube_kr_weekly/<end>.json을 읽게 확장한다."""
+    return None
+
+
+def _platforms(store, songs) -> dict:
+    """곡 key -> {차트 키: {"rank", "rank_change", "rank_time"} | None}. 정각은 최신 순위표, 일간은 최신 일간."""
+    tables = {}
+    for chart, (platform, daily) in PLATFORM_CHARTS.items():
+        snap = store.latest_daily(chart) if daily else store.latest_snapshot(chart)
+        tables[chart] = (snap["rank_time"], _chart_ranks(snap, songs, platform)) if snap else None
+    out = {}
+    for s in songs:
+        row = {chart: (_cell(t[0], t[1].get(s["key"])) if t else None) for chart, t in tables.items()}
+        row[YOUTUBE_KEY] = _youtube_cell(store, s)
+        out[s["key"]] = row
+    return out
 
 
 def build_latest(slot, store, status, songs, fresh: dict) -> dict:
@@ -49,5 +79,5 @@ def build_latest(slot, store, status, songs, fresh: dict) -> dict:
             "top3": fresh["top3"] if fresh.get("top3") else prev.get("top3", []),
             "sources": status.summary(),
             "unregistered": unreg if isinstance(unreg, list) else [],
-            "platforms": {},
+            "platforms": _platforms(store, songs),
             "notice": NOTICE}

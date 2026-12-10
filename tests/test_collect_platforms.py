@@ -1,0 +1,200 @@
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime
+from urllib.parse import parse_qs
+
+from collector.alerts import Alerts
+from collector.collect import run_slot
+from collector.http import Client
+from collector.offline import Net, edit_json, fixtures, raw
+from collector.songs import load_songs
+from collector.sources import spotify
+from collector.status import Status
+from collector.store import Store
+from collector.timeutil import KST, due_jobs
+
+SECRETS = {"SPOTIFY_CLIENT_ID": "ID-QRS-789", "SPOTIFY_CLIENT_SECRET": "SECRET-ABC-456",
+           "SPOTIFY_REFRESH_TOKEN": "REFRESH-XYZ-123"}
+DAILY = ("melon_daily", "genie_daily", "vibe_today", "bugs_daily", "apple_kr")
+
+
+class Clock:
+    t = None
+
+    def __call__(self):
+        return self.t
+
+
+class SpotifyNet:
+    """Net 앞에서 스포티파이 주소만 가로채는 가짜 transport."""
+
+    def __init__(self, net, token_status=200, chart_status=200):
+        self.net, self.token_status, self.chart_status = net, token_status, chart_status
+        self.spotify_calls = 0
+        self.page_status = {}  # 지니 일간 쪽 번호 -> 응답 상태
+
+    def __call__(self, url, headers, timeout, data=None):
+        if url == spotify.TOKEN_URL:
+            self.spotify_calls += 1
+            return self.token_status, json.dumps({"access_token": "TOK"}).encode()
+        if url == spotify.CHART_URL:
+            self.spotify_calls += 1
+            return self.chart_status, raw("spotify_kr_daily_sample.json")
+        if "j_RankSongList" in url:
+            pg = parse_qs((data or b"").decode()).get("pg", ["1"])[0]
+            if pg in self.page_status:
+                self.net.calls.append("genie_daily")
+                return self.page_status[pg], b""
+        return self.net(url, headers, timeout, data)
+
+
+class PlatformsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.store = Store(self.root)
+        self.clock = Clock()
+        self.net = Net(fixtures())
+        self.transport = SpotifyNet(self.net)
+        self.client = Client(os.path.join(self.root, "http_state.json"), transport=self.transport,
+                             sleep=lambda s: None, clock=self.clock, dev=False)
+        self.status = Status(self.store, clock=self.clock)
+        self.alerts = Alerts(self.store, None, None, clock=self.clock)
+        self.songs = load_songs()
+
+    def run_at(self, h, m, day=10, env=None):
+        slot = datetime(2026, 12, day, h, m, tzinfo=KST)
+        self.clock.t = slot
+        return run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs,
+                        env={} if env is None else env)
+
+    def exists(self, rel):
+        return os.path.exists(os.path.join(self.root, *rel.split("/")))
+
+    def read(self, rel, default=None):
+        return self.store.read_json(rel, default)
+
+    def test_due_jobs_at_10_has_daily_check(self):
+        self.assertIn("daily_check", due_jobs(datetime(2026, 12, 10, 22, 10, tzinfo=KST)))
+        for m in (0, 5, 15, 20, 30, 35):
+            self.assertNotIn("daily_check", due_jobs(datetime(2026, 12, 10, 22, m, tzinfo=KST)), m)
+
+    def test_daily_saved_only_when_new_date(self):
+        res = self.run_at(22, 10)
+        self.assertEqual(res["failed"], [])
+        for c in DAILY:
+            self.assertIn(c, res["done"], c)
+            self.assertIsNotNone(self.store.latest_daily(c), c)
+        # 멜론·지니는 임시 규칙으로 slot 날짜 - 1일, 나머지는 해석기가 준 시각
+        self.assertTrue(self.exists("charts/melon_daily/2026-12-09/daily.json"))
+        self.assertTrue(self.exists("charts/genie_daily/2026-12-09/daily.json"))
+        before = {c: self.store.latest_daily(c) for c in DAILY}
+        res = self.run_at(23, 10)
+        for c in ("vibe_today", "bugs_daily", "apple_kr"):
+            self.assertIn(f"{c}:daily_same", res["skipped"], c)
+        self.assertIn("genie_daily:daily_same", res["skipped"])
+        self.assertIn("melon_daily:daily_same", res["skipped"])
+        self.assertEqual({c: self.store.latest_daily(c) for c in DAILY}, before)
+        self.assertEqual(res["failed"], [])
+        for c in DAILY:  # 날짜 폴더마다 daily.json 하나뿐
+            base = os.path.join(self.root, "charts", c)
+            self.assertEqual(sum(len(f) for _, _, f in os.walk(base)), 1, c)
+
+    def test_melon_daily_same_content_not_saved_on_next_day(self):
+        self.run_at(22, 10)
+        res = self.run_at(22, 10, day=11)  # 응답이 아직 갱신되지 않음
+        self.assertIn("melon_daily:daily_same", res["skipped"])
+        self.assertFalse(self.exists("charts/melon_daily/2026-12-10/daily.json"))
+
+    def test_genie_daily_stops_after_page1_if_same_day(self):
+        self.run_at(22, 10)
+        self.assertEqual(self.net.calls.count("genie_daily"), 4)
+        self.net.calls.clear()
+        self.run_at(23, 10)
+        self.assertEqual(self.net.calls.count("genie_daily"), 1)
+
+    def test_genie_daily_middle_page_failure_saves_nothing(self):
+        self.transport.page_status["3"] = 404
+        res = self.run_at(22, 10)
+        self.assertIn("genie_daily", res["failed"])
+        self.assertIsNone(self.store.latest_daily("genie_daily"))
+        self.assertEqual(self.read("status.json")["genie"]["last_error"], "FetchError 404")
+        self.assertIn("vibe_today", res["done"])  # 다른 일간 차트는 계속
+
+    def test_daily_parse_error_recorded_on_chart_key(self):
+        self.net.bodies["vibe"] = b'{"response": {"result": {}}}'
+        res = self.run_at(22, 10)
+        self.assertIn("vibe_today", res["failed"])
+        self.assertIsNotNone(self.read("status.json")["vibe_today"]["failing_since"])
+        self.assertIsNotNone(self.read("status.json")["vibe"]["failing_since"])
+        self.assertIsNone(self.store.latest_daily("vibe_today"))
+
+    def test_daily_ranks_recorded_and_discovered(self):
+        self.run_at(22, 10)  # apple_kr fixture의 12위가 LOVE ATTACK(리센느)
+        recs = self.read("songs/love-attack/2026-12.json", [])
+        self.assertTrue(any(r["chart"] == "apple_kr" and r["rank"] == 12 for r in recs), recs)
+        disc = self.read("discovered_ids.json")
+        self.assertEqual(len(disc["love-attack"]["apple"]), 1)
+
+    def test_platforms_in_latest(self):
+        def plant(d):
+            row = d["DataSet"]["DATA"][3]
+            row["SONG_NAME"], row["ARTIST_NAME"] = "LOVE ATTACK", "리센느"
+        self.net.bodies["genie"] = edit_json("genie_realtime.json", lambda d: (
+            d["PageInfo"].update(ChartTime="22:00"), plant(d)))
+        self.run_at(22, 0)
+        self.run_at(22, 10)
+        latest = self.read("latest.json")
+        plat = latest["platforms"]
+        self.assertEqual(len(plat), 26)
+        keys = {"melon_top100", "melon_daily", "genie_realtime", "genie_daily", "flo_24h", "vibe_today",
+                "bugs_realtime", "bugs_daily", "apple_kr", "spotify_kr_daily", "youtube_kr_weekly"}
+        for song in plat.values():
+            self.assertEqual(set(song), keys)
+        cell = plat["love-attack"]["genie_realtime"]
+        self.assertEqual(cell, {"rank": 4, "rank_change": cell["rank_change"],
+                                "rank_time": "2026-12-10T22:00+09:00"})
+        self.assertEqual(latest["songs"]["love-attack"]["ranks"]["genie_realtime"]["rank"], 4)
+        self.assertIsNone(plat["yoyo"]["genie_realtime"])
+        self.assertIsNone(plat["love-attack"]["youtube_kr_weekly"])
+        self.assertIsNone(plat["love-attack"]["spotify_kr_daily"])
+        self.assertEqual(plat["with"]["melon_top100"]["rank"], 5)
+        self.assertEqual(plat["with"]["melon_top100"]["rank_time"], "2026-12-10T22:00+09:00")
+
+    def test_spotify_missing_secrets_is_skipped_not_failed(self):
+        for env in ({}, {k: v for k, v in SECRETS.items() if k != "SPOTIFY_REFRESH_TOKEN"}):
+            res = self.run_at(22, 10, env=env)
+            self.assertIn("spotify_kr_daily:no_secrets", res["skipped"])
+            self.assertNotIn("spotify_kr_daily", res["failed"])
+            self.assertEqual(res["failed"], [])
+        self.assertNotIn("spotify", self.read("status.json"))
+        self.assertNotIn("spotify_kr_daily", self.read("status.json"))
+        self.assertEqual(self.transport.spotify_calls, 0)
+
+    def test_spotify_saved_and_closes_auth_alert(self):
+        self.clock.t = datetime(2026, 12, 10, 21, 0, tzinfo=KST)
+        self.alerts.auth_problem("spotify-auth", "[수집 문제] 스포티파이 다시 로그인 필요", "본문")
+        self.assertIn("spotify-auth", self.read("alerts_state.json"))
+        res = self.run_at(22, 10, env=SECRETS)
+        self.assertIn("spotify_kr_daily", res["done"])
+        self.assertIsNotNone(self.store.latest_daily("spotify_kr_daily"))
+        self.assertNotIn("spotify-auth", self.read("alerts_state.json"))
+
+    def test_spotify_auth_error_opens_alert(self):
+        self.transport.token_status = 401
+        res = self.run_at(22, 10, env=SECRETS)
+        self.assertIn("spotify_kr_daily:auth", res["failed"])
+        self.assertIn("spotify-auth", self.read("alerts_state.json"))
+        def opened():
+            return [x for x in self.read("alerts.json") if x["key"] == "spotify-auth"]
+        self.assertEqual(opened()[0]["title"], "[수집 문제] 스포티파이 다시 로그인 필요")
+        self.run_at(23, 10, env=SECRETS)  # 다시 시도해도 알림은 한 번만
+        self.assertEqual(len(opened()), 1)
+        self.assertIsNone(self.store.latest_daily("spotify_kr_daily"))
+        for rel in ("alerts.json", "alerts_state.json", "status.json", "latest.json"):
+            text = json.dumps(self.read(rel))
+            for v in SECRETS.values():
+                self.assertNotIn(v, text, rel)

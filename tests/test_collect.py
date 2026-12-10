@@ -67,7 +67,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(set(latest["songs"]["with"]["ranks"]), set(HOURLY))
         self.assertIsNone(latest["songs"]["yoyo"]["ranks"]["melon_top100"])
         self.assertEqual(latest["sources"]["melon"]["status"], "ok")
-        self.assertEqual(latest["platforms"], {})
+        self.assertEqual(len(latest["platforms"]), 26)
         self.assertEqual(latest["notice"], "멜론·벅스·플로의 데이터이며 각 서비스와 제휴 관계가 아닙니다.")
 
     def test_hourly_stale_response_retried_then_given_up(self):

@@ -104,6 +104,34 @@ class Store:
                     return snap
         return None
 
+    # ---- 일간 순위표 (charts/<chart>/<YYYY-MM-DD>/daily.json) ----
+    @staticmethod
+    def _daily_rel(chart: str, day) -> str:
+        return f"charts/{chart}/{day:%Y-%m-%d}/daily.json"
+
+    def has_daily(self, chart: str, day: date) -> bool:
+        return os.path.exists(self._path(self._daily_rel(chart, day)))
+
+    def save_daily(self, snap: dict) -> bool:
+        """날짜는 snap의 rank_time에서 가져온다. 이미 있으면 덮어쓰지 않고 False."""
+        rel = self._daily_rel(snap["chart"], _kst(snap["rank_time"]).date())
+        if os.path.exists(self._path(rel)):
+            return False
+        self.write_json(rel, snap)
+        return True
+
+    def latest_daily(self, chart: str):
+        base = self._path(f"charts/{chart}")
+        try:
+            days = sorted((n for n in os.listdir(base) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", n)), reverse=True)
+        except OSError:
+            return None
+        for day in days:
+            snap = self.read_json(f"charts/{chart}/{day}/daily.json", None)
+            if snap is not None:
+                return snap
+        return None
+
     # ---- 그래프·리포트 ----
     def append_five(self, g: dict) -> None:
         dt = _kst(g["rank_time"])

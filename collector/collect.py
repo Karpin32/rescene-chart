@@ -1,12 +1,15 @@
 """5분 구간 하나의 수집 실행: 정각 차트, HOT100 5분 그래프, 곡별 리포트, latest.json."""
+import json
+import os
 from collections import namedtuple
 from datetime import datetime, timedelta
 
+from collector.daily import run_daily
 from collector.http import BlockedError, CapReached, FetchError, SITE_OF
 from collector.latest import build_latest
 from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
 from collector.songs import RESCENE_ARTIST_ID, best_rank, match_entry, song_by_melon_id
-from collector.sources import ParseError, bugs, flo, melon
+from collector.sources import ParseError, bugs, flo, genie, melon
 from collector.timeutil import KST, due_jobs, fmt
 
 _RESCENE_WORDS = ("리센느", "rescene")
@@ -28,6 +31,10 @@ HOURLY_JOBS = (
               lambda c, s: bugs.parse_realtime(c.get(bugs.URL).decode("utf-8")), "bugs"),
     HourlyJob("flo_24h", flo.URL,
               lambda c, s: flo.parse_chart(c.get_json(flo.URL), fetched_at=s), "flo"),
+    HourlyJob("genie_realtime", genie.REALTIME_URL,
+              lambda c, s: genie.parse_realtime(
+                  json.loads(c.post_form(genie.REALTIME_URL, {"pgSize": "200"}).decode("utf-8")), fetched_at=s),
+              "genie"),
 )
 GIVE_UP_MINUTE = 15
 DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 실패가 아님
@@ -57,9 +64,10 @@ def _is_rescene(e: dict, platform: str) -> bool:
 
 
 class _Run:
-    def __init__(self, slot, client, store, status, alerts, songs):
+    def __init__(self, slot, client, store, status, alerts, songs, env=None):
         self.slot, self.client, self.store = slot, client, store
         self.status, self.alerts, self.songs = status, alerts, songs
+        self.env = os.environ if env is None else env
         self.res = {"done": [], "skipped": [], "failed": []}
         self.fresh = {"listeners": {}, "prediction": {}, "five": {}, "top3": None}
 
@@ -137,7 +145,7 @@ class _Run:
                 continue
             found.setdefault(song["key"], []).append(e)
             sid = str(e["song_id"])
-            if platform in ("bugs", "flo") and sid not in song.get(f"{platform}_ids", []):
+            if platform != "melon" and sid not in song.get(f"{platform}_ids", []):
                 self._discovered(song["key"], platform, sid)
         for key, entries in found.items():
             e = best_rank(entries)
@@ -156,7 +164,7 @@ class _Run:
     def _discovered(self, key: str, platform: str, sid: str) -> None:
         d = self.store.read_json("discovered_ids.json", {})
         d = d if isinstance(d, dict) else {}
-        rec = d.setdefault(key, {"bugs": [], "flo": []})
+        rec = d.setdefault(key, {"bugs": [], "flo": []})  # 그 밖의 플랫폼 키는 setdefault로 추가
         ids = rec.setdefault(platform, [])
         if sid not in ids:
             ids.append(sid)
@@ -226,12 +234,14 @@ class _Run:
                              "artist": e["artist"], "listeners": r["listeners"], "prediction": pred})
 
 
-def run_slot(slot, client, store, status, alerts, songs) -> dict:
-    """5분 구간 하나 실행. 반환 {"done": [...], "skipped": [...], "failed": [...]}."""
-    run = _Run(slot, client, store, status, alerts, songs)
+def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
+    """5분 구간 하나 실행. env는 스포티파이 비밀값 주입용(기본 os.environ). 반환 {"done": [...], "skipped": [...], "failed": [...]}."""
+    run = _Run(slot, client, store, status, alerts, songs, env)
     jobs = due_jobs(slot)
     if "hourly" in jobs:
         run.hourly()
+    if "daily_check" in jobs:
+        run_daily(run)
     if "five" in jobs:
         run.attempt("five", "melon", run.five, job_key="melon_five")
     if "reports" in jobs:

@@ -151,5 +151,25 @@ class StoreTest(unittest.TestCase):
             self.assertIn("리센느".encode("utf-8"), f.read())
 
 
+    def test_daily_save_has_and_latest(self):
+        a = snap("genie_daily", "2026-12-09T00:00+09:00", "a")
+        b = snap("genie_daily", "2026-12-10T00:00+09:00", "b")
+        self.assertIsNone(self.store.latest_daily("genie_daily"))
+        self.assertFalse(self.store.has_daily("genie_daily", date(2026, 12, 9)))
+        self.assertTrue(self.store.save_daily(a))
+        self.assertTrue(os.path.exists(self.p("charts", "genie_daily", "2026-12-09", "daily.json")))
+        self.assertTrue(self.store.has_daily("genie_daily", date(2026, 12, 9)))
+        self.assertFalse(self.store.has_daily("genie_daily", date(2026, 12, 10)))
+        self.assertFalse(self.store.save_daily(snap("genie_daily", "2026-12-09T00:00+09:00", "other")))
+        self.assertEqual(self.store.latest_daily("genie_daily"), a)  # 덮어쓰지 않음
+        self.assertTrue(self.store.save_daily(b))
+        self.assertEqual(self.store.latest_daily("genie_daily"), b)
+        self.assertIsNone(self.store.latest_daily("vibe_today"))
+
+    def test_daily_does_not_disturb_latest_snapshot(self):
+        self.store.save_daily(snap("melon_daily", "2026-12-10T00:00+09:00"))
+        self.assertIsNone(self.store.latest_snapshot("melon_daily"))
+
+
 if __name__ == "__main__":
     unittest.main()
