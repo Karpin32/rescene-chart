@@ -41,7 +41,7 @@ class SpotifyNet:
             return self.token_status, json.dumps({"access_token": "TOK"}).encode()
         if url == spotify.CHART_URL:
             self.spotify_calls += 1
-            return self.chart_status, raw("spotify_kr_daily_sample.json")
+            return self.chart_status, raw("spotify_kr_daily.json")
         if "j_RankSongList" in url:
             pg = parse_qs((data or b"").decode()).get("pg", ["1"])[0]
             if pg in self.page_status:

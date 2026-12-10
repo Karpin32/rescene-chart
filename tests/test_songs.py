@@ -1,3 +1,5 @@
+import json
+import os
 import unittest
 
 from collector.songs import (
@@ -53,6 +55,19 @@ class SongsTest(unittest.TestCase):
 
     def test_artist_id_constant(self):
         self.assertEqual(RESCENE_ARTIST_ID, "3709231")
+
+    def test_real_spotify_inside_out_matches_by_id(self):
+        from collector.sources import spotify
+        path = os.path.join(os.path.dirname(__file__), "fixtures", "spotify_kr_daily.json")
+        with open(path, encoding="utf-8") as f:
+            snap = spotify.parse_chart(json.load(f))
+        e = next(x for x in snap["entries"] if x["title"] == "Inside Out")
+        self.assertEqual(e["song_id"], "6t45ZC1w8QADl5HpeyJ3Rr")
+        self.assertEqual(match_entry(load_songs(), e, "spotify")["key"], "백화요란")
+
+    def test_every_song_has_spotify_ids(self):
+        for s in load_songs():
+            self.assertIsInstance(s.get("spotify_ids"), list, s["key"])
 
 
 if __name__ == "__main__":

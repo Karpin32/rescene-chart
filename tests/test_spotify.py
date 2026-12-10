@@ -10,7 +10,7 @@ from collector.http import Client
 from collector.sources import ParseError
 from collector.sources import spotify
 
-FIX = os.path.join(os.path.dirname(__file__), "fixtures", "spotify_kr_daily_sample.json")
+FIX = os.path.join(os.path.dirname(__file__), "fixtures", "spotify_kr_daily.json")
 SECRETS = ("REFRESH-XYZ-123", "SECRET-ABC-456", "ID-QRS-789")
 
 
@@ -49,19 +49,45 @@ class SpotifyTest(unittest.TestCase):
         with self.assertRaises(spotify.AuthError):
             spotify.fetch_chart(c, "TOK")
 
-    def test_parse_sample_chart(self):
+    def test_parse_real_chart(self):
         with open(FIX, encoding="utf-8") as f:
             snap = spotify.parse_chart(json.load(f))
         self.assertEqual(snap["chart"], "spotify_kr_daily")
-        self.assertEqual(snap["rank_time"], "2026-12-10T00:00+09:00")
+        self.assertEqual(snap["rank_time"], "2026-12-09T00:00+09:00")
         es = snap["entries"]
-        self.assertEqual([e["rank"] for e in es], [1, 2, 3])
-        self.assertEqual(es[0]["song_id"], "AAA111")
-        self.assertEqual(es[0]["artist"], "가수 1, 가수 2")
-        self.assertEqual(es[0]["rank_change"], 1)
-        self.assertEqual(es[1]["rank_change"], -1)
-        self.assertTrue(es[2]["is_new"])
-        self.assertIsNone(es[2]["rank_change"])
+        self.assertEqual(len(es), 200)
+        self.assertEqual(es[0]["rank"], 1)
+        self.assertEqual(es[0]["title"], "체포하겠어")
+        self.assertTrue(es[0]["artist_ids"])
+        self.assertTrue(all(e["artist_ids"] for e in es))
+        with_ = es[5]
+        self.assertEqual(with_["rank"], 6)
+        self.assertEqual(with_["title"], "With")
+        self.assertEqual(with_["song_id"], "6GNvsmhrkdPp5skYLq42nY")
+        self.assertIn("5deOsjuFTKrNMJW3rKuL8S", with_["artist_ids"])
+
+    def test_new_entry_and_change_rules(self):
+        with open(FIX, encoding="utf-8") as f:
+            data = json.load(f)
+        for st, prev, change, new in (
+                ("MOVED_UP", 10, 9, False), ("MOVED_DOWN", 1, 0, False),
+                ("NO_CHANGE", 1, 0, False), ("RE_ENTRY", -1, None, False),
+                ("NEW_ENTRY", -1, None, True)):
+            d = {"displayChart": data["displayChart"], "entries": [{
+                "chartEntryData": {"currentRank": 1, "previousRank": prev, "entryStatus": st},
+                "trackMetadata": {"trackName": "t", "trackUri": "spotify:track:X1",
+                                  "artists": [{"name": "a", "spotifyUri": "spotify:artist:A1"}]}}]}
+            e = spotify.parse_chart(d)["entries"][0]
+            self.assertEqual(e["rank_change"], change, st)
+            self.assertEqual(e["is_new"], new, st)
+            self.assertEqual(e["artist_ids"], ["A1"])
+
+    def test_rank_must_start_at_one(self):
+        with open(FIX, encoding="utf-8") as f:
+            data = json.load(f)
+        data["entries"] = data["entries"][1:3]
+        with self.assertRaises(ParseError):
+            spotify.parse_chart(data)
 
     def test_parse_errors(self):
         with open(FIX, encoding="utf-8") as f:
