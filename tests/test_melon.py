@@ -1,0 +1,155 @@
+import json
+import os
+import unittest
+
+from collector.sources import ParseError
+from collector.sources.melon import (
+    parse_five_graph, parse_hour_graph, parse_report, parse_song_list,
+    parse_top100_html, five_graph_url, report_url, TOP100_HTML, REALTIME,
+    HOT100_D100, HOUR_GRAPH)
+
+FIX = os.path.join(os.path.dirname(__file__), "fixtures")
+PRED = os.path.join(FIX, "melon_report_predicted.json")
+
+
+def read(name):
+    with open(os.path.join(FIX, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def read_json(name):
+    return json.loads(read(name))
+
+
+class MelonParseTest(unittest.TestCase):
+    def test_urls(self):
+        self.assertEqual(five_graph_url(5), "https://m2.melon.com/m6/chart/hour/five/graph.json?v=4.0&minute=5")
+        self.assertEqual(report_url("123"), "https://m2.melon.com/m6/chart/song/chartReport.json?appVer=6.6.2.1&songId=123")
+        self.assertTrue(TOP100_HTML.startswith("https://www.melon.com/"))
+        self.assertIn("cpId=AS40", REALTIME)
+        self.assertIn("chartType=D100", HOT100_D100)
+        self.assertIn("graph.json", HOUR_GRAPH)
+
+    def test_top100_html_has_100_and_time(self):
+        s = parse_top100_html(read("melon_top100.html"))
+        self.assertEqual(len(s["entries"]), 100)
+        self.assertEqual(s["rank_time"], "2026-12-10T21:00+09:00")
+        self.assertEqual(s["entries"][0]["rank"], 1)
+        self.assertEqual(s["chart"], "melon_top100")
+        e = s["entries"][0]
+        self.assertEqual(e["song_id"], "602290711")
+        self.assertEqual(e["artist_ids"], ["4828712"])
+        self.assertEqual(e["rank_change"], 0)
+        self.assertFalse(e["is_new"])
+        self.assertEqual([x["rank"] for x in s["entries"]], list(range(1, 101)))
+        self.assertTrue(any(x["rank_change"] and x["rank_change"] > 0 for x in s["entries"]))
+        self.assertTrue(any(x["rank_change"] and x["rank_change"] < 0 for x in s["entries"]))
+        multi = [x for x in s["entries"] if len(x["artist_ids"]) > 1]
+        self.assertTrue(multi)
+        self.assertNotIn("&nbsp;", multi[0]["artist"])
+
+    def test_realtime_parse(self):
+        s = parse_song_list(read_json("melon_realtime.json"), "melon_realtime", "CHARTLIST")
+        self.assertEqual(len(s["entries"]), 100)
+        self.assertEqual(s["rank_time"], "2026-12-10T22:00+09:00")
+        self.assertEqual(s["chart"], "melon_realtime")
+        new = [e for e in s["entries"] if e["is_new"]]
+        self.assertTrue(new)
+        self.assertTrue(all(e["rank_change"] is None for e in new))
+        self.assertTrue(any(e["rank_change"] and e["rank_change"] < 0 for e in s["entries"]))
+
+    def test_hot100_d100_parse(self):
+        s = parse_song_list(read_json("melon_hot100_d100.json"), "melon_hot100_d100", "SONGLIST")
+        self.assertEqual(len(s["entries"]), 100)
+        self.assertEqual(s["entries"][0]["rank_change"], 0)
+        self.assertEqual(s["entries"][0]["rank"], 1)
+
+    def test_missing_rankhour_is_midnight(self):
+        d = read_json("melon_hot100_d100.json")
+        del d["response"]["RANKHOUR"]
+        s = parse_song_list(d, "melon_daily", "SONGLIST")
+        self.assertEqual(s["rank_time"], "2026-12-10T00:00+09:00")
+
+    def test_five_graph_top5(self):
+        g = parse_five_graph(read_json("melon_five.json"))
+        self.assertEqual(len(g["songs"]), 5)
+        self.assertEqual(g["rank_time"], "2026-12-10T22:05+09:00")
+        self.assertAlmostEqual(g["songs"][0]["score"], 11.63939)
+        self.assertEqual(g["songs"][0]["points"], [0.0, 11.63939])
+        self.assertEqual(g["songs"][0]["song_id"], "604232619")
+
+    def test_hour_graph_ent_ranks(self):
+        h = parse_hour_graph(read_json("melon_hourgraph.json"))
+        self.assertEqual(h["songs"][0]["ent_ranks"][:3], [3, 4, 3])
+        self.assertEqual(h["songs"][0]["first_rank_serial_count"], 7)
+        self.assertEqual(h["songs"][0]["first_rank_count"], 0)
+        self.assertEqual(h["songs"][0]["peak_time"], "10일 09시")
+        self.assertEqual(len(h["x_labels"]), 19)
+        self.assertEqual(len(h["ent_x_labels"]), 24)
+        self.assertEqual(h["rank_time"], "2026-12-10T22:05+09:00")
+        self.assertAlmostEqual(h["songs"][0]["points"][0], 3.862)
+
+    def test_hour_graph_blank_ent_rank_is_none(self):
+        d = read_json("melon_hourgraph.json")
+        d["response"]["GRAPHDATALIST"][0]["ENTGRAPHDATA"][1]["RANK"] = ""
+        h = parse_hour_graph(d)
+        self.assertEqual(h["songs"][0]["ent_ranks"][:3], [3, None, 3])
+
+    def test_report_listeners_and_no1(self):
+        r = parse_report(read_json("melon_report.json"))
+        self.assertEqual(r["listeners"], 2953)
+        self.assertEqual(r["no1_count"], 27)
+        self.assertEqual(r["first_no1_date"], "2026.11.13")
+        self.assertIsNone(r["prediction"])
+        self.assertEqual(r["yesterday_daily_rank"], 1)
+        self.assertEqual(r["rank_history"][0], {"label": "15시", "rank": 1})
+        self.assertEqual(r["rank_history"][-1], {"label": "현재", "rank": 1})
+        self.assertEqual(len(r["rank_history"]), 8)
+
+    def test_report_listeners_none_when_not_numeric(self):
+        d = read_json("melon_report.json")
+        d["response"]["LISTENERCHART"]["TITLE"]["VALUE"] = ""
+        self.assertIsNone(parse_report(d)["listeners"])
+
+    def test_report_prediction_by_label(self):
+        d = read_json("melon_report.json")
+        rc = d["response"]["RANKCHART"]
+        rc["XLABELS"][-1]["XLABEL"] = "예측"
+        rc["DATA"][-1]["VALUE"] = 2
+        p = parse_report(d)["prediction"]
+        self.assertEqual(p, {"label": "예측", "rank": 2})
+
+    @unittest.skipUnless(os.path.exists(PRED), "예측 fixture 없음 (컨트롤러가 :30~:50에 받음)")
+    def test_report_prediction_present(self):
+        r = parse_report(read_json("melon_report_predicted.json"))
+        self.assertIsInstance(r["prediction"]["rank"], int)
+
+    def test_parse_errors_on_missing_keys(self):
+        with self.assertRaises(ParseError):
+            parse_five_graph({"response": {}})
+        with self.assertRaises(ParseError):
+            parse_song_list({"response": {"CHARTLIST": []}}, "melon_realtime", "CHARTLIST")
+        with self.assertRaises(ParseError):
+            parse_top100_html("<html></html>")
+
+    def test_parse_errors_on_bad_shapes(self):
+        for bad in (None, [], "x", {}, {"response": None}, {"response": []}):
+            for fn in (parse_five_graph, parse_hour_graph, parse_report):
+                with self.assertRaises(ParseError):
+                    fn(bad)
+            with self.assertRaises(ParseError):
+                parse_song_list(bad, "c", "CHARTLIST")
+        d = read_json("melon_realtime.json")
+        d["response"]["CHARTLIST"] = d["response"]["CHARTLIST"][:99]
+        with self.assertRaises(ParseError):
+            parse_song_list(d, "melon_realtime", "CHARTLIST")
+        d = read_json("melon_realtime.json")
+        del d["response"]["CHARTLIST"][0]["SONGID"]
+        with self.assertRaises(ParseError):
+            parse_song_list(d, "melon_realtime", "CHARTLIST")
+        with self.assertRaises(ParseError):
+            parse_top100_html(None)
+
+
+if __name__ == "__main__":
+    unittest.main()
