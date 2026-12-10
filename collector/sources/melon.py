@@ -1,9 +1,8 @@
 """멜론 응답 해석 (순수 함수). 네트워크 접속은 하지 않는다."""
-import functools
 import html as htmllib
 import re
 
-from collector.sources import ParseError
+from collector.sources import TABLE_SIZE, ParseError, wrap_errors
 from collector.timeutil import fmt, parse_melon_time
 
 # 주소·cpId·cpKey·appVer 값은 bunniesnu/melon-api (MIT)에서 가져왔다.
@@ -13,8 +12,6 @@ REALTIME = ("https://m.app.melon.com/chart/hourly/hourlyChartList.json?cpId=AS40
 HOT100_D100 = "https://m2.melon.com/m6/chart/hot100/list.json?chartType=D100&cpId=IS40&cpKey=17LNM9&appVer=6.22.1"
 HOUR_GRAPH = "https://m2.melon.com/m6/chart/hour/graph.json?v=4.0&cpId=IS40&cpKey=17LNM9"
 
-TABLE_SIZE = 100
-
 
 def five_graph_url(minute: int) -> str:
     return f"https://m2.melon.com/m6/chart/hour/five/graph.json?v=4.0&minute={minute}"
@@ -22,19 +19,6 @@ def five_graph_url(minute: int) -> str:
 
 def report_url(song_id: str) -> str:
     return f"https://m2.melon.com/m6/chart/song/chartReport.json?appVer=6.6.2.1&songId={song_id}"
-
-
-def _wrap(fn):
-    """어떤 형식 오류든 ParseError 하나로 통일한다."""
-    @functools.wraps(fn)
-    def inner(*a, **kw):
-        try:
-            return fn(*a, **kw)
-        except ParseError:
-            raise
-        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
-            raise ParseError(f"{fn.__name__}: {type(e).__name__}: {e}") from e
-    return inner
 
 
 def _response(data) -> dict:
@@ -90,7 +74,7 @@ def _top100_change(body: str) -> tuple[int | None, bool]:
     raise ParseError(f"알 수 없는 순위 변동: {kind}")
 
 
-@_wrap
+@wrap_errors
 def parse_top100_html(html: str) -> dict:
     if not isinstance(html, str):
         raise ParseError("HTML이 문자열이 아님")
@@ -139,7 +123,7 @@ def _change(row: dict) -> tuple[int | None, bool]:
     raise ParseError(f"알 수 없는 RANKTYPE: {t}")
 
 
-@_wrap
+@wrap_errors
 def parse_song_list(data: dict, chart: str, list_key: str) -> dict:
     resp = _response(data)
     rows = _nonempty_list(resp.get(list_key), list_key)
@@ -156,7 +140,7 @@ def parse_song_list(data: dict, chart: str, list_key: str) -> dict:
 
 
 # ---------- HOT100 그래프 ----------
-@_wrap
+@wrap_errors
 def parse_five_graph(data: dict) -> dict:
     resp = _response(data)
     songs = []
@@ -170,7 +154,7 @@ def parse_five_graph(data: dict) -> dict:
     return {"chart": "melon_hot100_5min", "rank_time": _rank_time(resp), "songs": songs}
 
 
-@_wrap
+@wrap_errors
 def parse_hour_graph(data: dict) -> dict:
     resp = _response(data)
     songs = []
@@ -214,7 +198,7 @@ def _split_prediction(rank_chart: dict, labels: list[str], values: dict):
     return {"label": "예측", "rank": rank}, pi, merged
 
 
-@_wrap
+@wrap_errors
 def parse_report(data: dict, day: str | None = None) -> dict:
     resp = _response(data)
     song_id = str(resp["SONGINFO"]["SONGID"])
