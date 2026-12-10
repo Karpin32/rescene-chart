@@ -11,6 +11,7 @@ REALTIME = ("https://m.app.melon.com/chart/hourly/hourlyChartList.json?cpId=AS40
             "&v=4.0&resolution=2&appVer=4.1.0.1&osVersion=11&isRecom=N&pageSize=100")
 HOT100_D100 = "https://m2.melon.com/m6/chart/hot100/list.json?chartType=D100&cpId=IS40&cpKey=17LNM9&appVer=6.22.1"
 HOUR_GRAPH = "https://m2.melon.com/m6/chart/hour/graph.json?v=4.0&cpId=IS40&cpKey=17LNM9"
+DAILY_URL = "https://m2.melon.com/m5/chart/top/daily/songChartList.json?cpId=IS40&cpKey=17LNM9&appVer=6.22.1"
 
 
 def five_graph_url(minute: int) -> str:
@@ -33,11 +34,14 @@ def _nonempty_list(v, what: str) -> list:
     return v
 
 
-def _rank_time(resp: dict, default_hour: str | None = None) -> str:
+def _rank_time(resp: dict, default_hour: str | None = None, default_day: str | None = None) -> str:
     hour = resp.get("RANKHOUR") or default_hour
     if hour is None:
         raise ParseError("RANKHOUR 없음")
-    return fmt(parse_melon_time(resp["RANKDAY"], hour))
+    day = resp.get("RANKDAY") or default_day
+    if not day:
+        raise ParseError("RANKDAY 없음")
+    return fmt(parse_melon_time(day, hour))
 
 
 def _artists(lst) -> tuple[str, list[str]]:
@@ -124,7 +128,8 @@ def _change(row: dict) -> tuple[int | None, bool]:
 
 
 @wrap_errors
-def parse_song_list(data: dict, chart: str, list_key: str) -> dict:
+def parse_song_list(data: dict, chart: str, list_key: str, day: str | None = None) -> dict:
+    """day("YYYY.MM.DD")는 응답에 RANKDAY가 없을 때만 쓰는 대체값."""
     resp = _response(data)
     rows = _nonempty_list(resp.get(list_key), list_key)
     if len(rows) != TABLE_SIZE:
@@ -136,7 +141,12 @@ def parse_song_list(data: dict, chart: str, list_key: str) -> dict:
         entries.append({"rank": int(r["CURRANK"]), "song_id": str(r["SONGID"]),
                         "title": str(r["SONGNAME"]), "artist": artist,
                         "artist_ids": ids, "rank_change": change, "is_new": is_new})
-    return {"chart": chart, "rank_time": _rank_time(resp, "00:00"), "entries": entries}
+    return {"chart": chart, "rank_time": _rank_time(resp, "00:00", day), "entries": entries}
+
+
+def parse_daily(data: dict, day) -> dict:
+    """멜론 일간 TOP100. 실제 응답의 RANKDAY가 null이라 기준일(date)을 호출 측이 준다."""
+    return parse_song_list(data, "melon_daily", "CHARTLIST", day.strftime("%Y.%m.%d"))
 
 
 # ---------- HOT100 그래프 ----------

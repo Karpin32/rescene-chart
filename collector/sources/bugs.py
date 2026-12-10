@@ -1,11 +1,14 @@
 """벅스 실시간 차트 HTML 해석 (순수 함수). 네트워크 접속은 하지 않는다."""
 import html as htmllib
 import re
+from datetime import datetime, timezone
 
 from collector.sources import ParseError, check_table, wrap_errors
-from collector.timeutil import fmt, parse_melon_time
+from collector.timeutil import KST, fmt, parse_melon_time
 
 URL = "https://music.bugs.co.kr/chart/track/realtime/total"
+DAILY_URL = "https://m.bugs.co.kr/api/getChartTrack"  # POST 폼
+DAILY_FORM = {"period_tp": "day", "svc_type": "20152", "size": "100"}
 
 _TIME = re.compile(r'<time\b[^>]*datetime="(\d{4}\.\d{2}\.\d{2}) (\d{1,2}:\d{2})"')
 _TR = re.compile(r'<tr\b([^>]*\browType="track"[^>]*)>(.*?)</tr>', re.S)
@@ -61,3 +64,23 @@ def parse_realtime(html: str) -> dict:
             "artist_ids": [_attr(attrs, "artistId")],
             "rank_change": change, "is_new": is_new})
     return {"chart": "bugs_realtime", "rank_time": rank_time, "entries": check_table(entries)}
+
+
+@wrap_errors
+def parse_daily(data: dict) -> dict:
+    rows = data["list"]
+    if not isinstance(rows, list) or not rows:
+        raise ParseError("list 목록이 비었거나 없음")
+    t = datetime.fromtimestamp(int(data["info"]["end_dt"]) / 1000, timezone.utc).astimezone(KST)
+    entries = []
+    for r in rows:
+        la = r["list_attr"]
+        rank, last = int(la["rank"]), int(la.get("rank_last") or 0)
+        is_new = la.get("rank_code") == "NEW" or last <= 0  # 이전 순위가 없으면 신규
+        arts = r["artists"]
+        entries.append({
+            "rank": rank, "song_id": str(r["track_id"]), "title": str(r["track_title"]),
+            "artist": ", ".join(str(a["artist_nm"]) for a in arts),
+            "artist_ids": [str(a["artist_id"]) for a in arts],
+            "rank_change": None if is_new else last - rank, "is_new": is_new})
+    return {"chart": "bugs_daily", "rank_time": fmt(t), "entries": check_table(entries)}
