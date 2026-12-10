@@ -1,6 +1,7 @@
 """명령줄 실행: 한 구간 실행 / 연속 루프 / 오프라인 확인."""
 import argparse
 import os
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
@@ -59,6 +60,20 @@ def acquire_lock(data: str, clock=now_kst):
     return None
 
 
+def refresh_lock(path: str, clock=now_kst) -> None:
+    """잠금의 시각만 지금으로 다시 쓴다(PID는 그대로). 2시간 기준은 마지막 갱신 시각."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            pid = f.read().split("\n")[0].strip() or str(os.getpid())
+    except OSError:
+        pid = str(os.getpid())
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(f"{pid}\n{fmt(clock())}\n")
+    except OSError:
+        pass
+
+
 def release_lock(path: str) -> None:
     try:
         os.remove(path)
@@ -91,7 +106,19 @@ def summary(slot: datetime, res: dict) -> str:
     return f"[{fmt(slot)}] " + " ".join(parts)
 
 
-def loop(minutes, data, offline, clock, sleep) -> None:
+def run_after(cmd, runner) -> None:
+    """구간 처리 뒤 셸 명령 실행. 실패해도 종료 코드만 알리고 계속한다."""
+    if not cmd:
+        return
+    try:
+        res = runner(cmd, shell=True)
+        if res.returncode != 0:
+            print(f"--after-slot 명령 실패: 종료 코드 {res.returncode}", flush=True)
+    except Exception as e:
+        print(f"--after-slot 명령 오류: {type(e).__name__}: {e}", flush=True)
+
+
+def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=subprocess.run) -> None:
     end = clock() + timedelta(minutes=minutes)
     while True:
         now = clock()
@@ -100,13 +127,16 @@ def loop(minutes, data, offline, clock, sleep) -> None:
         if now >= end or target > end:
             break
         sleep(max(0.0, (target - now).total_seconds()))
+        if lock:
+            refresh_lock(lock, clock)
         try:
             print(summary(slot, execute_slot(slot, data, offline, clock)), flush=True)
         except Exception as e:  # 한 구간 오류가 루프를 멈추지 않게
             print(f"[{fmt(slot)}] 오류: {type(e).__name__}: {e}", flush=True)
+        run_after(after, runner)
 
 
-def main(argv=None, clock=now_kst, sleep=time.sleep) -> int:
+def main(argv=None, clock=now_kst, sleep=time.sleep, runner=subprocess.run) -> int:
     ap = argparse.ArgumentParser(prog="collector.run", description="리센느 차트 수집기")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--slot", help="now 또는 YYYY-MM-DDTHH:MM (KST)")
@@ -114,6 +144,7 @@ def main(argv=None, clock=now_kst, sleep=time.sleep) -> int:
     ap.add_argument("--minutes", type=int, default=0, help="--loop 실행 시간(분)")
     ap.add_argument("--data", default=DEFAULT_DATA)
     ap.add_argument("--offline", action="store_true", help="실제 접속 없이 tests/fixtures 사용")
+    ap.add_argument("--after-slot", default=None, metavar="명령", help="구간 처리가 끝날 때마다 실행할 셸 명령")
     args = ap.parse_args(argv)
     if args.loop and args.minutes <= 0:
         ap.error("--loop에는 --minutes N(1 이상)이 필요합니다")
@@ -124,10 +155,11 @@ def main(argv=None, clock=now_kst, sleep=time.sleep) -> int:
         return 2
     try:
         if args.loop:
-            loop(args.minutes, args.data, args.offline, clock, sleep)
+            loop(args.minutes, args.data, args.offline, clock, sleep, lock, args.after_slot, runner)
         else:
             slot = parse_slot(args.slot)
             print(summary(slot, execute_slot(slot, args.data, args.offline, clock)))
+            run_after(args.after_slot, runner)
     finally:
         release_lock(lock)
     return 0

@@ -104,6 +104,50 @@ class RunTest(unittest.TestCase):
         self.assertIn("RuntimeError", out)
         self.assertFalse(os.path.exists(os.path.join(self.root, ".lock")))
 
+    def test_lock_time_refreshed_each_slot(self):
+        ft = FakeTime(kst(22, 3))
+        seen = []
+        lock = os.path.join(self.root, ".lock")
+
+        def fake(slot, *a):
+            with open(lock, encoding="utf-8") as f:
+                seen.append(f.read().split("\n"))
+            return {"done": [], "skipped": [], "failed": []}
+        orig, run.run_slot = run.run_slot, fake
+        self.addCleanup(setattr, run, "run_slot", orig)
+        code, out = self.main(["--loop", "--minutes", "10", "--offline", "--data", self.root],
+                              clock=ft.clock, sleep=ft.sleep)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0][1], run.fmt(kst(22, 5)))
+        self.assertEqual(seen[1][1], run.fmt(kst(22, 10)))
+        self.assertEqual(seen[0][0], seen[1][0])  # PID는 그대로
+        self.assertEqual(seen[0][0], str(os.getpid()))
+
+    def test_after_slot_command_runs_each_slot(self):
+        ft = FakeTime(kst(22, 3))
+        orig, run.run_slot = run.run_slot, lambda slot, *a: {"done": [], "skipped": [], "failed": []}
+        self.addCleanup(setattr, run, "run_slot", orig)
+        cmds = []
+
+        def runner(cmd, shell=False):
+            cmds.append((cmd, shell))
+            return type("R", (), {"returncode": 1 if len(cmds) == 1 else 0})()
+        code, out = self.main(["--loop", "--minutes", "10", "--offline", "--data", self.root,
+                               "--after-slot", "echo hi"],
+                              clock=ft.clock, sleep=ft.sleep, runner=runner)
+        self.assertEqual(code, 0)
+        self.assertEqual(cmds, [("echo hi", True), ("echo hi", True)])  # 첫 실패에도 루프 계속
+        self.assertIn("종료 코드 1", out)
+
+    def test_after_slot_runs_once_for_single_slot(self):
+        cmds = []
+        runner = lambda cmd, shell=False: cmds.append(cmd) or type("R", (), {"returncode": 0})()  # noqa: E731
+        code, out = self.main(["--slot", "2026-12-10T22:00", "--offline", "--data", self.root,
+                               "--after-slot", "echo x"], runner=runner)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(cmds, ["echo x"])
+
 
 if __name__ == "__main__":
     unittest.main()
