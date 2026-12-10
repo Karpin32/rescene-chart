@@ -1,0 +1,15 @@
+{
+  "_note": "임시 샘플 — 실제 응답 형식 아님, Task 15에서 교체",
+  "displayChart": {"date": "2026-12-10"},
+  "entries": [
+    {"chartEntryData": {"currentRank": 1, "previousRank": 2},
+     "trackMetadata": {"trackName": "곡 A", "trackUri": "spotify:track:AAA111",
+                       "artists": [{"name": "가수 1"}, {"name": "가수 2"}]}},
+    {"chartEntryData": {"currentRank": 2, "previousRank": 1},
+     "trackMetadata": {"trackName": "곡 B", "trackUri": "spotify:track:BBB222",
+                       "artists": [{"name": "가수 3"}]}},
+    {"chartEntryData": {"currentRank": 3, "previousRank": 0},
+     "trackMetadata": {"trackName": "곡 C", "trackUri": "spotify:track:CCC333",
+                       "artists": [{"name": "가수 4"}]}}
+  ]
+}
