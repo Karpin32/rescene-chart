@@ -7,6 +7,10 @@ from .timeutil import KST, fmt, now_kst
 BLOCK_MINUTES = 60
 ALERT_AFTER_MINUTES = 30
 DELAYED_AFTER_MINUTES = 20
+# 일간 차트 키는 하루 한 번 바뀌므로 더 늦게 지연으로 본다 (키 목록은 이 표 한 곳에서만 관리)
+DAILY_DELAYED_AFTER_MINUTES = 90
+DAILY_KEYS = frozenset({"melon_daily", "genie_daily", "vibe_today", "bugs_daily", "apple_kr",
+                        "spotify_kr_daily"})
 
 _EMPTY = {"last_success": None, "last_failure": None, "failing_since": None,
           "consecutive_failures": 0, "blocked_until": None, "last_error": None}
@@ -78,7 +82,8 @@ class Status:
             last = _parse(rec.get("last_success"))
             if self._is_blocked(rec):
                 st = "blocked"
-            elif last is None or now - last > timedelta(minutes=DELAYED_AFTER_MINUTES):
+            elif last is None or now - last > timedelta(
+                    minutes=DAILY_DELAYED_AFTER_MINUTES if site in DAILY_KEYS else DELAYED_AFTER_MINUTES):
                 st = "delayed"
             else:
                 st = "ok"

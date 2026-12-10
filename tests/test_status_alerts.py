@@ -115,6 +115,16 @@ class StatusAlertsTest(unittest.TestCase):
         alerts.sync([])
         self.assertEqual(tr.closes(), [])
 
+    def test_summary_daily_key_delayed_after_90_min(self):
+        self.status.ok("vibe_today")
+        self.status.ok("flo_24h")
+        self.clock.advance(60)
+        s = self.status.summary()
+        self.assertEqual(s["vibe_today"]["status"], "ok")
+        self.assertEqual(s["flo_24h"]["status"], "delayed")
+        self.clock.advance(40)
+        self.assertEqual(self.status.summary()["vibe_today"]["status"], "delayed")
+
     def test_summary_delayed_after_20_min(self):
         self.status.ok("melon")
         self.status.ok("bugs")

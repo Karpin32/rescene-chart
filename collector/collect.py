@@ -36,6 +36,7 @@ HOURLY_JOBS = (
                   json.loads(c.post_form(genie.REALTIME_URL, {"pgSize": "200"}).decode("utf-8")), fetched_at=s),
               "genie"),
 )
+UNMATCHED_ONLY = ("vibe", "apple", "spotify")  # 미등록 알림 대신 _unmatched에만 기록
 GIVE_UP_MINUTE = 15
 DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 실패가 아님
 
@@ -141,7 +142,10 @@ class _Run:
             song = match_entry(self.songs, e, platform)
             if song is None:
                 if _is_rescene(e, platform):
-                    self._unregistered(e)
+                    if platform in UNMATCHED_ONLY:
+                        self._unmatched(e, platform)
+                    else:
+                        self._unregistered(e)
                 continue
             found.setdefault(song["key"], []).append(e)
             sid = str(e["song_id"])
@@ -160,6 +164,18 @@ class _Run:
             items.append({"song_id": sid, "title": title, "first_seen": fmt(self.slot)})
             self.store.write_json("unregistered.json", items)
         self.alerts.unregistered(sid, title)
+
+    def _unmatched(self, e: dict, platform: str) -> None:
+        """영어 제목 등으로 매칭이 안 될 수 있는 플랫폼: 알림 없이 사람이 확인할 목록에만 남긴다."""
+        d = self.store.read_json("discovered_ids.json", {})
+        d = d if isinstance(d, dict) else {}
+        um = d.get("_unmatched") if isinstance(d.get("_unmatched"), dict) else {}
+        items = um.setdefault(platform, [])
+        sid = str(e["song_id"])
+        if not any(isinstance(x, dict) and x.get("song_id") == sid for x in items):
+            items.append({"song_id": sid, "title": str(e["title"]), "artist": str(e["artist"])})
+            d["_unmatched"] = um
+            self.store.write_json("discovered_ids.json", d)
 
     def _discovered(self, key: str, platform: str, sid: str) -> None:
         d = self.store.read_json("discovered_ids.json", {})

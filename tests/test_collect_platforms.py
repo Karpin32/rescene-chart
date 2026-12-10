@@ -198,3 +198,16 @@ class PlatformsTest(unittest.TestCase):
             text = json.dumps(self.read(rel))
             for v in SECRETS.values():
                 self.assertNotIn(v, text, rel)
+
+    def test_apple_unmatched_rescene_recorded_without_alert(self):
+        d = json.loads(self.net.bodies["apple"].decode())
+        d["feed"]["results"][0].update(id="999", name="Unknown Song", artistName="RESCENE", artistId=1)
+        self.net.bodies["apple"] = json.dumps(d).encode()
+        self.run_at(22, 10)
+        self.assertEqual(self.read("discovered_ids.json")["_unmatched"]["apple"],
+                         [{"song_id": "999", "title": "Unknown Song", "artist": "RESCENE"}])
+        self.assertFalse(any("999" in x["key"] for x in self.read("alerts.json", [])))
+        self.assertFalse(any("999" in (x.get("song_id") or "") for x in self.read("unregistered.json", [])))
+        self.run_at(22, 10, day=11)  # 다시 받아도 중복 기록 없음
+        self.assertEqual(len(self.read("discovered_ids.json")["_unmatched"]["apple"]), 1)
+
