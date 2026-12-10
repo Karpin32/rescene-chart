@@ -1,0 +1,164 @@
+"""요청 간격·재시도·차단 감지·시간당 상한이 있는 HTTP 클라이언트."""
+import json
+import os
+import socket
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from urllib.parse import urlparse
+
+from .timeutil import now_kst
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+TIMEOUT = 12
+MIN_GAP = 1.0
+RETRY_DELAYS = (5, 15)
+CAPS = {"melon": 130, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
+        "apple": 4, "spotify": 6}
+DEV_CAP = 20
+
+_HOSTS = {
+    "melon.com": "melon", "www.melon.com": "melon", "m2.melon.com": "melon",
+    "m.app.melon.com": "melon",
+    "music.bugs.co.kr": "bugs", "m.bugs.co.kr": "bugs",
+    "www.music-flo.com": "flo",
+    "app.genie.co.kr": "genie",
+    "apis.naver.com": "vibe",
+    "rss.marketingtools.apple.com": "apple",
+    "accounts.spotify.com": "spotify",
+    "charts-spotify-com-service.spotify.com": "spotify",
+}
+
+
+class BlockedError(Exception):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+class FetchError(Exception):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+class CapReached(Exception):
+    pass
+
+
+def SITE_OF(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    if host in _HOSTS:
+        return _HOSTS[host]
+    if host.endswith(".melon.com"):
+        return "melon"
+    if host.endswith(".spotify.com"):
+        return "spotify"
+    raise ValueError(f"알 수 없는 호스트: {host!r}")
+
+
+def _default_transport(url, headers, timeout, data=None):
+    req = urllib.request.Request(url, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
+class Client:
+    def __init__(self, state_path, transport=None, sleep=time.sleep,
+                 clock=now_kst, dev=None):
+        self.state_path = state_path
+        self.transport = transport or _default_transport
+        self.sleep = sleep
+        self.clock = clock
+        self.dev = (os.environ.get("COLLECTOR_DEV") == "1") if dev is None else dev
+        self._last = {}
+
+    # --- 상한 상태 ---
+    def _hour_key(self):
+        return self.clock().strftime("%Y-%m-%dT%H")
+
+    def _load(self):
+        try:
+            with open(self.state_path, encoding="utf-8") as f:
+                state = json.load(f)
+            return state if isinstance(state, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, state):
+        d = os.path.dirname(self.state_path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(tmp, self.state_path)
+
+    def requests_this_hour(self, site):
+        rec = self._load().get(site)
+        if not isinstance(rec, dict) or rec.get("hour") != self._hour_key():
+            return 0
+        count = rec.get("count")
+        return count if isinstance(count, int) else 0
+
+    def _cap(self, site):
+        return DEV_CAP if self.dev else CAPS[site]
+
+    def _count(self, site):
+        state = self._load()
+        state[site] = {"hour": self._hour_key(),
+                       "count": self.requests_this_hour(site) + 1}
+        self._save(state)
+
+    # --- 요청 ---
+    def _request(self, url, headers, data):
+        site = SITE_OF(url)
+        hdrs = {"User-Agent": UA}
+        if headers:
+            hdrs.update(headers)
+        body = None
+        if data is not None:
+            body = urllib.parse.urlencode(data).encode("utf-8")
+            hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+
+        last_err = None
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            if attempt:
+                self.sleep(RETRY_DELAYS[attempt - 1])
+            if self.requests_this_hour(site) >= self._cap(site):
+                raise CapReached(f"{site} 시간당 상한 도달")
+            last = self._last.get(site)
+            if last is not None:
+                remaining = MIN_GAP - (self.clock().timestamp() - last)
+                if remaining > 0:
+                    self.sleep(remaining)
+            self._count(site)
+            self._last[site] = self.clock().timestamp()
+            try:
+                status, content = self.transport(url, hdrs, TIMEOUT, data=body)
+            except (socket.timeout, TimeoutError, urllib.error.URLError,
+                    ConnectionError, OSError) as e:
+                last_err = FetchError(f"{url} 요청 실패: {type(e).__name__}")
+                continue
+            if status in (403, 429):
+                raise BlockedError(f"{url} 차단됨 (HTTP {status})", status)
+            if 200 <= status < 300:
+                return content
+            if status >= 500:
+                last_err = FetchError(f"{url} 서버 오류 HTTP {status}", status)
+                continue
+            raise FetchError(f"{url} HTTP {status}", status)
+        raise last_err
+
+    def get(self, url, headers=None):
+        return self._request(url, headers, None)
+
+    def get_json(self, url, headers=None):
+        return json.loads(self.get(url, headers).decode("utf-8"))
+
+    def post_form(self, url, data, headers=None):
+        return self._request(url, headers, data)
