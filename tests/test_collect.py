@@ -272,6 +272,31 @@ class CollectTest(unittest.TestCase):
         self.assertNotIn("603959458", [u["song_id"] for u in self.read("unregistered.json", [])])
         self.assertNotIn("unregistered-603959458", self.read("alerts_state.json", {}))
 
+    def test_bugs_rescene_name_flagged_despite_other_artist_ids(self):
+        html = self.net.bodies["bugs"]
+        i = html.index(b'trackId="33972776"')  # 벅스 아티스트 번호 14619367 (리센느 멜론 번호 아님)
+        j = html.index(b"</tr>", i)
+        row = re.sub(rb'(<p class="title"[^>]*>.*?<a\b[^>]*>).*?(</a>)', lambda m: m[1] + b"Unknown Song" + m[2],
+                     html[i:j], count=1, flags=re.S)
+        row = re.sub(rb'(<p class="artist">.*?<a\b[^>]*>).*?(</a>)',
+                     lambda m: m[1] + "RESCENE (리센느)".encode() + m[2], row, count=1, flags=re.S)
+        self.net.bodies["bugs"] = html[:i] + row + html[j:]
+        self.run_at(22, 0)
+        self.assertIn("33972776", [u["song_id"] for u in self.read("unregistered.json", [])])
+        self.assertIn("unregistered-33972776", self.read("alerts_state.json", {}))
+
+    def test_five_parse_failure_alerts_despite_other_melon_success(self):
+        self.net.bodies["five"] = b'{"response": {}}'
+        for m in range(0, 40, 5):
+            res = self.run_at(22, m)
+            self.assertIn("five", res["failed"])
+        self.assertTrue(self.exists("charts/melon_top100/2026-12-10/22.json"))
+        self.assertIsNone(self.site("melon_reports")["last_error"])
+        self.assertEqual(self.site("melon_five")["failing_since"], "2026-12-10T22:00+09:00")
+        wanted = {a["key"]: a["open"] for a in self.status.alerts_needed()}
+        self.assertTrue(wanted["source-melon_five"])
+        self.assertFalse(wanted["source-melon"])
+
     def test_rank_five_records_and_discovered_ids(self):
         def yoyo(d):
             rows = d["response"]["CHARTLIST"]

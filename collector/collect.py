@@ -44,10 +44,13 @@ def _short(e: Exception) -> str:
     return f"{type(e).__name__} {st}" if st else type(e).__name__
 
 
-def _is_rescene(e: dict) -> bool:
-    """아티스트 번호가 있으면 번호로만 판정(멤버 솔로 제외), 없을 때만 이름으로."""
+def _is_rescene(e: dict, platform: str) -> bool:
+    """멜론은 아티스트 번호가 있으면 번호로만 판정(멤버 솔로 제외).
+
+    벅스·플로의 아티스트 번호는 플랫폼마다 달라 항상 이름(리센느/rescene)으로 본다.
+    """
     ids = [str(a) for a in e.get("artist_ids") or []]
-    if ids:
+    if platform == "melon" and ids:
         return RESCENE_ARTIST_ID in ids
     artist = str(e.get("artist", "")).lower()
     return any(w in artist for w in _RESCENE_WORDS)
@@ -60,8 +63,12 @@ class _Run:
         self.res = {"done": [], "skipped": [], "failed": []}
         self.fresh = {"listeners": {}, "prediction": {}, "five": {}, "top3": None}
 
-    def attempt(self, name: str, site: str, fn) -> bool:
-        """fn() 실행. 실패해도 예외를 밖으로 내지 않고 상태·결과에 기록한다."""
+    def attempt(self, name: str, site: str, fn, job_key: str | None = None) -> bool:
+        """fn() 실행. 실패해도 예외를 밖으로 내지 않고 상태·결과에 기록한다.
+
+        해석 실패(ParseError/ValueError)는 사이트 키와 함께 작업 키(job_key)에도 기록한다.
+        같은 사이트의 다른 작업 성공이 형식 변경을 가리지 않게 하기 위함이다.
+        """
         if not self.status.can_request(site):
             self.res["skipped"].append(name)
             return False
@@ -73,8 +80,13 @@ class _Run:
         except BlockedError as e:
             self.status.blocked(site, str(e))
             self.res["failed"].append(name)
-        except (FetchError, ParseError, ValueError) as e:
+        except FetchError as e:
             self.status.fail(site, _short(e))
+            self.res["failed"].append(name)
+        except (ParseError, ValueError) as e:
+            self.status.fail(site, _short(e))
+            if job_key:
+                self.status.fail(job_key, _short(e))
             self.res["failed"].append(name)
         except Exception as e:  # 예상 못 한 오류도 이 작업에서 멈춘다
             self.status.fail(site, type(e).__name__)
@@ -88,7 +100,8 @@ class _Run:
             saved = (self.store.has_hour_graph(hour) if job.platform is None
                      else self.store.has_snapshot(job.name, hour))
             if not saved:
-                self.attempt(job.name, SITE_OF(job.url), lambda job=job: self._hourly_one(job, hour))
+                self.attempt(job.name, SITE_OF(job.url), lambda job=job: self._hourly_one(job, hour),
+                             job_key=job.name)
 
     def _hourly_one(self, job: HourlyJob, hour: datetime) -> None:
         site = SITE_OF(job.url)
@@ -119,7 +132,7 @@ class _Run:
         for e in snap["entries"]:
             song = match_entry(self.songs, e, platform)
             if song is None:
-                if _is_rescene(e):
+                if _is_rescene(e, platform):
                     self._unregistered(e)
                 continue
             found.setdefault(song["key"], []).append(e)
@@ -153,6 +166,7 @@ class _Run:
     def five(self) -> None:
         g = melon.parse_five_graph(self.client.get_json(melon.five_graph_url(self.slot.minute)))
         self.status.ok("melon")
+        self.status.ok("melon_five")
         self.store.append_five(g)
         by_id = song_by_melon_id(self.songs)
         best = {}
@@ -173,7 +187,8 @@ class _Run:
         rows = []
         for t in select_report_targets(self.songs, snaps):
             # 매번 can_request를 다시 확인하므로 차단되면 남은 대상은 요청 없이 건너뛴다
-            self.attempt(f"reports:{t['song_id']}", "melon", lambda t=t: self._report_one(t, top100, rows))
+            self.attempt(f"reports:{t['song_id']}", "melon", lambda t=t: self._report_one(t, top100, rows),
+                         job_key="melon_reports")
         if rows:
             rows.sort(key=lambda r: r["rank"])
             self.store.append_top3(self.slot, rows)
@@ -192,6 +207,7 @@ class _Run:
         data = self.client.get_json(melon.report_url(t["song_id"]))
         r = melon.parse_report(data, day=self._report_day(data))
         self.status.ok("melon")
+        self.status.ok("melon_reports")
         self.store.append_report(r, self.slot)
         now = fmt(self.slot)
         pred = r["prediction"]["rank"] if r["prediction"] else None
@@ -217,9 +233,9 @@ def run_slot(slot, client, store, status, alerts, songs) -> dict:
     if "hourly" in jobs:
         run.hourly()
     if "five" in jobs:
-        run.attempt("five", "melon", run.five)
+        run.attempt("five", "melon", run.five, job_key="melon_five")
     if "reports" in jobs:
-        run.attempt("reports", "melon", run.reports)
+        run.attempt("reports", "melon", run.reports, job_key="melon_reports")
     try:
         store.write_latest(build_latest(slot, store, status, songs, run.fresh))
     except Exception:  # latest.json 실패가 알림·정리를 막지 않게
