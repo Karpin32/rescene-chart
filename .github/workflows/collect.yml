@@ -29,17 +29,24 @@ jobs:
         uses: actions/checkout@v4
 
       - name: 데이터 브랜치 준비
+        id: prep
         run: |
           REMOTE="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git ls-remote --exit-code --heads "$REMOTE" data > /dev/null 2>&1; then
             git clone --quiet --branch data --single-branch "$REMOTE" data
+            echo "existed=true" >> "$GITHUB_OUTPUT"
           else
             echo "data 브랜치가 없어 새로 만듭니다."
             mkdir -p data
             git -C data init --quiet
             git -C data checkout --quiet --orphan data
             git -C data remote add origin "$REMOTE"
+            echo "existed=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: 주간 정리 (7일 지났을 때만)
+        if: steps.prep.outputs.existed == 'true'
+        run: bash .github/scripts/squash-data.sh
 
       - name: 파이썬 설치
         uses: actions/setup-python@v5

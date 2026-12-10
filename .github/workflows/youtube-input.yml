@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: collect
+  group: youtube-input
   cancel-in-progress: false
 
 jobs:
@@ -61,4 +61,11 @@ jobs:
             exit 0
           fi
           git commit -m "data: 유튜브 주간 입력 $END [skip ci]"
-          git push origin HEAD:data
+          if ! git push origin HEAD:data; then
+            echo "푸시 실패: 원격 변경을 가져와 다시 시도합니다."
+            if ! git pull --rebase origin data || ! git push origin HEAD:data; then
+              git rebase --abort 2>/dev/null || true
+              echo "푸시에 실패했습니다."
+              exit 1
+            fi
+          fi
