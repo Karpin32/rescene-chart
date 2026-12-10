@@ -1,0 +1,64 @@
+name: 유튜브 주간 순위 입력
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "시작일 (금요일, YYYY-MM-DD). 예: 2026-11-27"
+        required: true
+        type: string
+      end:
+        description: "종료일 (목요일, YYYY-MM-DD). 시작일 + 6일. 예: 2026-12-03"
+        required: true
+        type: string
+      ranks:
+        description: "곡=순위를 쉼표로 구분. 예: With=7, LOVE ATTACK=11"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  input:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: 데이터 브랜치 체크아웃
+        uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data
+
+      - name: 파이썬 설치
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: 순위 저장
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          RANKS: ${{ inputs.ranks }}
+        run: python -m collector.manual youtube --start "$START" --end "$END" --ranks "$RANKS" --data data
+
+      - name: 데이터 브랜치에 커밋·푸시
+        working-directory: data
+        env:
+          END: ${{ inputs.end }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "바뀐 내용이 없습니다."
+            exit 0
+          fi
+          git commit -m "data: 유튜브 주간 입력 $END [skip ci]"
+          git push origin HEAD:data

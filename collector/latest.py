@@ -1,4 +1,5 @@
 """latest.json 만들기 (사이트가 읽는 현재 값 요약). 나중 Task가 차트·플랫폼을 더한다."""
+from collector.manual import youtube_cell
 from collector.songs import best_rank, match_entry
 from collector.timeutil import fmt
 
@@ -31,8 +32,8 @@ def _cell(rank_time: str, e) -> dict | None:
 
 
 def _youtube_cell(store, song) -> dict | None:
-    """유튜브 주간 차트는 자동 수집하지 않는다. Task 14가 manual/youtube_kr_weekly/<end>.json을 읽게 확장한다."""
-    return None
+    """직접 입력한 manual/youtube_kr_weekly/<end>.json 중 가장 최근 주의 값. 없으면 None."""
+    return youtube_cell(store, song["key"])
 
 
 def _platforms(store, songs) -> dict:
