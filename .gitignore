@@ -1,0 +1,7 @@
+data/
+__pycache__/
+*.pyc
+.superpowers/
+# 참고용 캡처·폰트 시안 (공개 저장소에 올리지 않음)
+/*.png
+/font-*.html
