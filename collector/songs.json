@@ -1,0 +1,289 @@
+[
+  {
+    "key": "yoyo",
+    "title": "YoYo",
+    "album": "YoYo · Re:Scene",
+    "issue_date": "2024-02-29",
+    "melon_ids": [
+      "37264967",
+      "37348528"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "uhuh",
+    "title": "UhUh",
+    "album": "YoYo · Re:Scene",
+    "issue_date": "2024-03-05",
+    "melon_ids": [
+      "37348529"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "lucky-you",
+    "title": "Lucky you",
+    "album": "SCENEDROME",
+    "issue_date": "2024-10-02",
+    "melon_ids": [
+      "37928380"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "love-attack",
+    "title": "LOVE ATTACK",
+    "album": "SCENEDROME",
+    "issue_date": "2024-10-02",
+    "melon_ids": [
+      "37928381"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "new-world",
+    "title": "New World",
+    "album": "SCENEDROME",
+    "issue_date": "2024-10-02",
+    "melon_ids": [
+      "37928382"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "pinball",
+    "title": "Pinball",
+    "album": "SCENEDROME",
+    "issue_date": "2024-10-02",
+    "melon_ids": [
+      "37928383"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "crash",
+    "title": "CRASH",
+    "album": "Glow Up",
+    "issue_date": "2025-02-12",
+    "melon_ids": [
+      "38522795"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "glow-up",
+    "title": "Glow Up",
+    "album": "Glow Up",
+    "issue_date": "2025-02-12",
+    "melon_ids": [
+      "38522796"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "going-on",
+    "title": "Going on",
+    "album": "Glow Up",
+    "issue_date": "2025-02-12",
+    "melon_ids": [
+      "38522797"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "in-my-lotion",
+    "title": "In my lotion",
+    "album": "Glow Up",
+    "issue_date": "2025-02-12",
+    "melon_ids": [
+      "38522798"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "cotton-candy",
+    "title": "Cotton Candy",
+    "album": "Glow Up",
+    "issue_date": "2025-02-12",
+    "melon_ids": [
+      "38522799"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "deja-vu",
+    "title": "Deja Vu",
+    "album": "Dearest",
+    "issue_date": "2025-06-18",
+    "melon_ids": [
+      "39231685"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "mood",
+    "title": "Mood",
+    "album": "Dearest",
+    "issue_date": "2025-06-18",
+    "melon_ids": [
+      "39231687"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "heart-drop",
+    "title": "Heart Drop",
+    "album": "lip bomb",
+    "issue_date": "2025-11-25",
+    "melon_ids": [
+      "600442746"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "bloom",
+    "title": "Bloom",
+    "album": "lip bomb",
+    "issue_date": "2025-11-25",
+    "melon_ids": [
+      "600568257"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "love-echo",
+    "title": "Love Echo",
+    "album": "lip bomb",
+    "issue_date": "2025-11-25",
+    "melon_ids": [
+      "600568258"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "hello-xo",
+    "title": "Hello XO",
+    "album": "lip bomb",
+    "issue_date": "2025-11-25",
+    "melon_ids": [
+      "600568259"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "mvp",
+    "title": "MVP",
+    "album": "lip bomb",
+    "issue_date": "2025-11-25",
+    "melon_ids": [
+      "600568260"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "busy-boy",
+    "title": "Busy Boy",
+    "album": "[RESCENE X ???]",
+    "issue_date": "2026-01-14",
+    "melon_ids": [
+      "601395707"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "runaway",
+    "title": "Runaway",
+    "album": "Runaway",
+    "issue_date": "2026-03-25",
+    "melon_ids": [
+      "601719493"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "pretty-girl",
+    "title": "Pretty Girl",
+    "album": "Pretty Girl - Special Single",
+    "issue_date": "2026-06-10",
+    "melon_ids": [
+      "602450078"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "finest-thing",
+    "title": "Finest Thing",
+    "album": "PULSE",
+    "issue_date": "2026-10-14",
+    "melon_ids": [
+      "603712833"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "with",
+    "title": "With",
+    "album": "PULSE",
+    "issue_date": "2026-10-14",
+    "melon_ids": [
+      "603712834"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "백화요란",
+    "title": "백화요란 (Inside Out)",
+    "album": "PULSE",
+    "issue_date": "2026-10-14",
+    "melon_ids": [
+      "603712835"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "meme",
+    "title": "MEME",
+    "album": "PULSE",
+    "issue_date": "2026-10-14",
+    "melon_ids": [
+      "603712836"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  },
+  {
+    "key": "dragon",
+    "title": "Dragon",
+    "album": "PULSE",
+    "issue_date": "2026-10-14",
+    "melon_ids": [
+      "603712837"
+    ],
+    "bugs_ids": [],
+    "flo_ids": []
+  }
+]
