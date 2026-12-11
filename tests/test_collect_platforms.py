@@ -18,6 +18,8 @@ from collector.timeutil import KST, due_jobs
 SECRETS = {"SPOTIFY_CLIENT_ID": "ID-QRS-789", "SPOTIFY_CLIENT_SECRET": "SECRET-ABC-456",
            "SPOTIFY_REFRESH_TOKEN": "REFRESH-XYZ-123"}
 DAILY = ("melon_daily", "genie_daily", "vibe_today", "bugs_daily", "apple_kr")
+UNDATED = ("melon_daily", "genie_daily")  # 응답에 기준일이 없는 일간
+DATED = tuple(c for c in DAILY if c not in UNDATED)
 
 
 class Clock:
@@ -82,26 +84,85 @@ class PlatformsTest(unittest.TestCase):
         for m in (0, 5, 15, 20, 30, 35):
             self.assertNotIn("daily_check", due_jobs(datetime(2026, 12, 10, 22, m, tzinfo=KST)), m)
 
+    def change_undated(self):
+        """날짜 없는 일간(멜론·지니) 응답의 내용을 바꾼다 (1·2위 곡 번호 맞바꿈)."""
+        def melon_swap(d):
+            rows = d["response"]["CHARTLIST"]
+            rows[0]["SONGID"], rows[1]["SONGID"] = rows[1]["SONGID"], rows[0]["SONGID"]
+
+        def genie_swap(d):
+            rows = d["DataSet"]["DATA"]
+            rows[0]["SONG_ID"], rows[1]["SONG_ID"] = rows[1]["SONG_ID"], rows[0]["SONG_ID"]
+        self.net.bodies["melon_daily"] = edit_json("melon_daily.json", melon_swap)
+        self.net.bodies["genie_daily"] = edit_json("genie_daily_p1.json", genie_swap)
+
     def test_daily_saved_only_when_new_date(self):
         res = self.run_at(22, 10)
         self.assertEqual(res["failed"], [])
-        for c in DAILY:
+        for c in DATED:
             self.assertIn(c, res["done"], c)
             self.assertIsNotNone(self.store.latest_daily(c), c)
-        # 멜론·지니는 임시 규칙으로 slot 날짜 - 1일, 나머지는 해석기가 준 시각
-        self.assertTrue(self.exists("charts/melon_daily/2026-12-09/daily.json"))
-        self.assertTrue(self.exists("charts/genie_daily/2026-12-09/daily.json"))
-        before = {c: self.store.latest_daily(c) for c in DAILY}
+        before = {c: self.store.latest_daily(c) for c in DATED}
         res = self.run_at(23, 10)
-        for c in ("vibe_today", "bugs_daily", "apple_kr"):
+        for c in DATED:
             self.assertIn(f"{c}:daily_same", res["skipped"], c)
-        self.assertIn("genie_daily:daily_same", res["skipped"])
-        self.assertIn("melon_daily:daily_same", res["skipped"])
-        self.assertEqual({c: self.store.latest_daily(c) for c in DAILY}, before)
+        self.assertEqual({c: self.store.latest_daily(c) for c in DATED}, before)
         self.assertEqual(res["failed"], [])
-        for c in DAILY:  # 날짜 폴더마다 daily.json 하나뿐
+        for c in DATED:  # 날짜 폴더마다 daily.json 하나뿐
             base = os.path.join(self.root, "charts", c)
             self.assertEqual(sum(len(f) for _, _, f in os.walk(base)), 1, c)
+
+    def test_undated_daily_first_observation_not_saved(self):
+        res = self.run_at(22, 10)
+        for c in UNDATED:
+            self.assertIn(f"{c}:daily_same", res["skipped"], c)
+            self.assertIsNone(self.store.latest_daily(c), c)
+            self.assertIsNone(self.read("status.json")[c]["failing_since"], c)  # 실패가 아님
+        state = self.read("daily_state.json")
+        for c in UNDATED:
+            self.assertEqual(state[c]["time"], "2026-12-10T22:10+09:00", c)
+
+    def test_undated_daily_same_content_hour_later_not_saved(self):
+        self.run_at(22, 10)
+        res = self.run_at(23, 10)
+        for c in UNDATED:
+            self.assertIn(f"{c}:daily_same", res["skipped"], c)
+            self.assertIsNone(self.store.latest_daily(c), c)
+
+    def test_undated_daily_change_seen_saved_as_previous_day(self):
+        self.run_at(23, 10, day=10)
+        self.change_undated()
+        res = self.run_at(0, 10, day=11)  # 1시간 뒤 내용이 바뀜 -> 관측 구간 날짜(11일) - 1일
+        for c in UNDATED:
+            self.assertIn(c, res["done"], c)
+            self.assertTrue(self.exists(f"charts/{c}/2026-12-10/daily.json"), c)
+        res = self.run_at(1, 10, day=11)  # 바뀐 뒤 같은 내용은 다시 저장하지 않음
+        for c in UNDATED:
+            self.assertIn(f"{c}:daily_same", res["skipped"], c)
+            base = os.path.join(self.root, "charts", c)
+            self.assertEqual(sum(len(f) for _, _, f in os.walk(base)), 1, c)
+
+    def test_undated_daily_change_after_long_gap_only_updates_baseline(self):
+        self.run_at(20, 10)
+        self.change_undated()
+        res = self.run_at(23, 10)  # 3시간 공백 뒤 바뀐 내용: 언제 바뀌었는지 모르므로 저장하지 않음
+        for c in UNDATED:
+            self.assertIn(f"{c}:daily_same", res["skipped"], c)
+            self.assertIsNone(self.store.latest_daily(c), c)
+            self.assertEqual(self.read("daily_state.json")[c]["time"], "2026-12-10T23:10+09:00", c)
+        res = self.run_at(0, 10, day=11)  # 기준이 갱신되어 같은 내용은 계속 저장 안 함
+        for c in UNDATED:
+            self.assertIsNone(self.store.latest_daily(c), c)
+
+    def test_undated_daily_state_survives_new_run(self):
+        self.run_at(22, 10)
+        self.change_undated()
+        # 실행이 바뀌어도(새 Store·Status 객체) data 안 상태 파일로 이어진다
+        self.store = Store(self.root)
+        self.status = Status(self.store, clock=self.clock)
+        self.alerts = Alerts(self.store, None, None, clock=self.clock)
+        self.run_at(23, 10)
+        self.assertTrue(self.exists("charts/melon_daily/2026-12-09/daily.json"))
 
     def test_melon_daily_same_content_not_saved_on_next_day(self):
         self.run_at(22, 10)
@@ -109,21 +170,31 @@ class PlatformsTest(unittest.TestCase):
         self.assertIn("melon_daily:daily_same", res["skipped"])
         self.assertFalse(self.exists("charts/melon_daily/2026-12-10/daily.json"))
 
-    def test_genie_daily_stops_after_page1_if_same_day(self):
+    def test_genie_daily_stops_after_page1_unless_change_seen(self):
         self.run_at(22, 10)
-        self.assertEqual(self.net.calls.count("genie_daily"), 4)
+        self.assertEqual(self.net.calls.count("genie_daily"), 1)  # 첫 관측: 기준만
         self.net.calls.clear()
         self.run_at(23, 10)
         self.assertEqual(self.net.calls.count("genie_daily"), 1)
+        self.change_undated()
+        self.net.calls.clear()
+        self.run_at(0, 10, day=11)
+        self.assertEqual(self.net.calls.count("genie_daily"), 4)
+        self.assertEqual(len(self.store.latest_daily("genie_daily")["entries"]), 100)
 
     def test_genie_daily_middle_page_failure_saves_nothing(self):
+        self.run_at(21, 10)
+        self.change_undated()
         self.transport.page_status["3"] = 404
         res = self.run_at(22, 10)
         self.assertIn("genie_daily", res["failed"])
         self.assertIsNone(self.store.latest_daily("genie_daily"))
         self.assertEqual(self.read("status.json")["genie"]["last_error"], "FetchError 404")
         self.assertEqual(self.read("status.json")["genie_daily"]["last_error"], "FetchError 404")
-        self.assertIn("vibe_today", res["done"])  # 다른 일간 차트는 계속
+        self.assertIn("vibe_today:daily_same", res["skipped"])  # 다른 일간 차트는 계속 (21:10에 이미 저장)
+        self.assertNotIn("vibe_today", res["failed"])
+        # 중간 쪽 실패면 직전 관측도 바꾸지 않는다
+        self.assertEqual(self.read("daily_state.json")["genie_daily"]["time"], "2026-12-10T21:10+09:00")
 
     def test_daily_fetch_error_recorded_on_chart_key(self):
         self.net.status["vibe"] = 404
