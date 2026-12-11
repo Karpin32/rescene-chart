@@ -75,7 +75,7 @@ class RunTest(unittest.TestCase):
             self.main(["--slot", "2026-12-10T22:00", "--offline", "--data", self.root])
         self.assertFalse(os.path.exists(os.path.join(self.root, ".lock")))
 
-    def test_loop_sleeps_until_next_slot_plus_12s(self):
+    def test_loop_sleeps_until_next_slot_plus_3s(self):
         ft = FakeTime(kst(22, 3))
         slots = []
         orig, run.run_slot = run.run_slot, lambda slot, *a: (slots.append(slot), {"done": [], "skipped": [], "failed": []})[1]
@@ -83,8 +83,8 @@ class RunTest(unittest.TestCase):
         code, out = self.main(["--loop", "--minutes", "4", "--offline", "--data", self.root],
                               clock=ft.clock, sleep=ft.sleep)
         self.assertEqual(code, 0)
-        self.assertEqual(ft.sleeps[0], 132)
-        self.assertEqual(slots, [kst(22, 5)])  # 다음 구간 22:10:12는 종료 시각(22:07) 뒤라 실행하지 않는다
+        self.assertEqual(ft.sleeps[0], 123)
+        self.assertEqual(slots, [kst(22, 5)])  # 다음 구간 22:10:03은 종료 시각(22:07) 뒤라 실행하지 않는다
 
     def test_loop_continues_after_slot_error(self):
         ft = FakeTime(kst(22, 3))

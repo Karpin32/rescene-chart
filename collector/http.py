@@ -108,6 +108,10 @@ class Client:
     def _cap(self, site):
         return DEV_CAP if self.dev else CAPS[site]
 
+    def remaining(self, site: str) -> int:
+        """이번 시간에 더 보낼 수 있는 요청 수 (0 미만이면 0)."""
+        return max(0, self._cap(site) - self.requests_this_hour(site))
+
     def _count(self, site):
         state = self._load()
         state[site] = {"hour": self._hour_key(),

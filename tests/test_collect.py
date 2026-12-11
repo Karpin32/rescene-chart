@@ -9,7 +9,9 @@ from unittest import mock
 from collector.alerts import Alerts
 from collector.collect import run_slot
 from collector.http import Client
+from collector.collect import POLL_GAP, POLL_RESERVE
 from collector.offline import HOURLY, Net, edit_json, fixtures, raw, set_time
+from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
 from collector.songs import load_songs
 from collector.status import Status
 from collector.store import Store
@@ -23,6 +25,34 @@ class Clock:
         return self.t
 
 
+class Seq(dict):
+    """같은 이름의 응답을 부를 때마다 차례로 돌려준다 (마지막 것은 계속 반복)."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.q = {}
+
+    def _next(self, k):
+        q = self.q[k]
+        return q.pop(0) if len(q) > 1 else q[0]
+
+    def __getitem__(self, k):
+        return self._next(k) if k in self.q else super().__getitem__(k)
+
+    def get(self, k, default=None):
+        return self._next(k) if k in self.q else super().get(k, default)
+
+
+def rt_body(hour):
+    return edit_json("melon_realtime.json", set_time("2026.12.10", hour))
+
+
+def report_body(recent):
+    def fn(d):
+        d["response"]["RECENTTIME"] = recent
+    return edit_json("melon_report.json", fn)
+
+
 class CollectTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -30,12 +60,17 @@ class CollectTest(unittest.TestCase):
         self.root = tmp.name
         self.store = Store(self.root)
         self.clock = Clock()
-        self.net = Net(fixtures())
-        self.client = Client(os.path.join(self.root, "http_state.json"), transport=self.net,
-                             sleep=lambda s: None, clock=self.clock, dev=False)
+        self.net = Net(Seq(fixtures()))
+        self.urls, self.sleeps = [], []
+        self.client = Client(os.path.join(self.root, "http_state.json"), transport=self.transport,
+                             sleep=self.sleeps.append, clock=self.clock, dev=False)
         self.status = Status(self.store, clock=self.clock)
         self.alerts = Alerts(self.store, None, None, clock=self.clock)
         self.songs = load_songs()
+
+    def transport(self, url, headers, timeout, data=None):
+        self.urls.append(url)
+        return self.net(url, headers, timeout, data=data)
 
     def run_at(self, h, m, day=10):
         slot = datetime(2026, 12, day, h, m, tzinfo=KST)
@@ -88,7 +123,7 @@ class CollectTest(unittest.TestCase):
         self.assertFalse(self.exists("hour_graph/2026-12-10/23.json"))
 
     def test_hourly_no_update_at_dawn_is_not_failure(self):
-        self.net.bodies = fixtures(hour="02:00")
+        self.net.bodies = Seq(fixtures(hour="02:00"))
         for m in (0, 5, 10):
             self.assertEqual(self.run_at(3, m)["failed"], [])
         res = self.run_at(3, 15)
@@ -102,7 +137,7 @@ class CollectTest(unittest.TestCase):
         self.assertFalse(any(a["open"] for a in self.status.alerts_needed()))
 
     def test_stale_chart_across_hours_opens_alert(self):
-        self.net.bodies = fixtures(hour="21:00")
+        self.net.bodies = Seq(fixtures(hour="21:00"))
         self.assertIn("melon_top100", self.run_at(22, 15)["failed"])
         for m in (0, 5, 10):  # 다음 시각 pending 동안 5분 그래프는 성공
             res = self.run_at(23, m)
@@ -148,13 +183,13 @@ class CollectTest(unittest.TestCase):
 
     def test_reports_written_for_rescene_and_top3(self):
         def pred(d):
-            d["response"]["RECENTTIME"] = "21:50"
+            d["response"]["RECENTTIME"] = "22:00"
         self.net.bodies[("report", "603712834")] = edit_json("melon_report_predicted.json", pred)  # With
         res = self.run_at(22, 0)
         self.assertIn("reports", res["done"])
         self.assertEqual(self.net.calls.count("report"), 13)  # 리센느 10곡 + TOP3 3곡
         rep = self.read("reports/603712834/2026-12-10.json")
-        self.assertEqual(rep[0]["recent_time"], "2026-12-10T21:50+09:00")
+        self.assertEqual(rep[0]["recent_time"], "2026-12-10T22:00+09:00")
         self.assertEqual(rep[0]["slot"], "2026-12-10T22:00+09:00")
         recs = self.read("songs/with/2026-12.json")
         self.assertIn({"type": "listeners", "time": "2026-12-10T22:00+09:00", "listeners": 2004}, recs)
@@ -175,7 +210,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(len(latest["top3"]), 3)
 
     def test_report_time_after_midnight_uses_previous_day(self):
-        self.net.bodies = fixtures(day="2026.12.11", hour="00:00")
+        self.net.bodies = Seq(fixtures(day="2026.12.11", hour="00:00"))
 
         def late(d):
             d["response"]["RECENTTIME"] = "23:50"
@@ -200,7 +235,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual([u["song_id"] for u in unreg], ["604050537"])
         self.assertEqual(unreg[0]["first_seen"], "2026-12-10T22:00+09:00")
         self.assertIn("unregistered-604050537", self.read("alerts_state.json", {}))
-        self.net.bodies = fixtures(hour="23:00")
+        self.net.bodies = Seq(fixtures(hour="23:00"))
         self.run_at(23, 0)
         self.assertEqual(self.read("latest.json")["unregistered"], unreg)
 
@@ -291,6 +326,94 @@ class CollectTest(unittest.TestCase):
             prune.assert_not_called()
             self.run_at(4, 0)
             prune.assert_called_once_with(date(2026, 12, 10))
+
+    # ---- 정각·예측 빠른 반영 (같은 구간 안 재확인) ----
+    def test_hourly_polls_until_melon_updates(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00"), rt_body("21:00"), rt_body("22:00")]
+        res = self.run_at(22, 0)
+        self.assertEqual(self.net.calls.count("realtime"), 3)
+        self.assertEqual(self.sleeps.count(POLL_GAP), 2)
+        for n in ("top100", "d100", "hourgraph"):
+            self.assertEqual(self.net.calls.count(n), 1, n)
+        for c in HOURLY:
+            self.assertTrue(self.exists(f"charts/{c}/2026-12-10/22.json"), c)
+        self.assertTrue(self.exists("hour_graph/2026-12-10/22.json"))
+        self.assertEqual(res["failed"], [])
+
+    def test_hourly_poll_gives_up_after_limit(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00")]
+        res = self.run_at(22, 0)
+        self.assertEqual(self.net.calls.count("realtime"), 9)
+        self.assertEqual(self.sleeps.count(POLL_GAP), 8)
+        for n in ("top100", "d100", "hourgraph"):
+            self.assertEqual(self.net.calls.count(n), 0, n)
+        for n in ("melon_top100", "melon_realtime", "melon_hot100_d100", "melon_hot100_graph"):
+            self.assertIn(f"{n}:pending", res["skipped"])
+        for n in ("bugs", "flo", "genie"):
+            self.assertEqual(self.net.calls.count(n), 1, n)
+        self.assertEqual(res["failed"], [])
+        self.assertFalse(self.exists("charts/melon_realtime/2026-12-10/22.json"))
+
+    def test_hourly_no_poll_at_dawn(self):
+        self.net.bodies = Seq(fixtures(hour="02:00"))
+        self.run_at(3, 0)
+        self.assertEqual(self.net.calls.count("realtime"), 1)
+        self.assertNotIn(POLL_GAP, self.sleeps)
+
+    def test_hourly_no_poll_when_budget_low(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00")]
+        with open(os.path.join(self.root, "http_state.json"), "w", encoding="utf-8") as f:
+            json.dump({"melon": {"hour": "2026-12-10T22", "count": 130 - POLL_RESERVE + 1}}, f)
+        self.run_at(22, 0)
+        self.assertEqual(self.net.calls.count("realtime"), 1)
+        self.assertNotIn(POLL_GAP, self.sleeps)
+
+    def _first_report_target(self):
+        snaps = {k: self.store.latest_snapshot(k) for k in REPORT_CHARTS}
+        return select_report_targets(self.songs, snaps)[0]["song_id"]
+
+    def test_reports_poll_first_target_until_fresh(self):
+        self.run_at(22, 0)
+        first = self._first_report_target()
+        self.net.bodies[("report", first)] = report_body("22:20")
+        self.net.bodies.q[("report", first)] = [report_body("22:20"), report_body("22:30")]
+        self.net.bodies["report"] = report_body("22:30")
+        self.urls.clear()
+        self.sleeps.clear()
+        self.run_at(22, 30)
+        reports = [u for u in self.urls if "chartReport" in u]
+        self.assertEqual(sum(u.endswith(f"songId={first}") for u in reports), 2)
+        self.assertEqual(len(reports), 14)  # 첫 곡 2회 + 나머지 12곡 1회
+        self.assertEqual(self.sleeps.count(POLL_GAP), 1)
+        rep = self.read(f"reports/{first}/2026-12-10.json")
+        self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:30+09:00")
+        self.assertEqual(len([r for r in rep if r["slot"] == "2026-12-10T22:30+09:00"]), 1)
+
+    def test_reports_poll_limit(self):
+        self.run_at(22, 0)
+        first = self._first_report_target()
+        self.net.bodies.q[("report", first)] = [report_body("22:20")]
+        self.net.bodies["report"] = report_body("22:30")
+        self.urls.clear()
+        self.sleeps.clear()
+        self.run_at(22, 30)
+        reports = [u for u in self.urls if "chartReport" in u]
+        self.assertEqual(sum(u.endswith(f"songId={first}") for u in reports), 5)
+        self.assertEqual(len(reports), 17)
+        self.assertEqual(self.sleeps.count(POLL_GAP), 4)
+        rep = self.read(f"reports/{first}/2026-12-10.json")
+        self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:20+09:00")  # 횟수를 다 써도 받은 값 저장
+
+    def test_slot_order(self):
+        self.net.bodies["report"] = report_body("22:10")
+        self.run_at(22, 10)
+        c = self.net.calls
+
+        def first(*names):
+            return min(c.index(n) for n in names if n in c)
+        self.assertLess(first("realtime", "top100", "bugs", "flo", "genie"), first("report"))
+        self.assertLess(first("report"), first("five"))
+        self.assertLess(first("five"), first("melon_daily", "genie_daily", "vibe", "apple", "bugs_daily"))
 
 
 class ShortErrorTest(unittest.TestCase):

@@ -16,7 +16,7 @@ from .timeutil import KST, floor_slot, fmt, now_kst
 
 LOCK_NAME = ".lock"
 LOCK_MAX_AGE = timedelta(hours=2)
-LOOP_DELAY = timedelta(seconds=12)
+LOOP_DELAY = timedelta(seconds=3)
 SLOT = timedelta(minutes=5)
 DEFAULT_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 

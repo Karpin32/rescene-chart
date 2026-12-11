@@ -138,7 +138,7 @@ class PlatformsTest(unittest.TestCase):
                 s["apple_ids"] = []
         self.run_at(22, 10)  # apple_kr fixture의 12위가 LOVE ATTACK(리센느)
         recs = self.read("songs/love-attack/2026-12.json", [])
-        self.assertTrue(any(r["chart"] == "apple_kr" and r["rank"] == 12 for r in recs), recs)
+        self.assertTrue(any(r.get("chart") == "apple_kr" and r.get("rank") == 12 for r in recs), recs)
         disc = self.read("discovered_ids.json")
         self.assertEqual(len(disc["love-attack"]["apple"]), 1)
 

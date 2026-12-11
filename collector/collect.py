@@ -39,6 +39,10 @@ HOURLY_JOBS = (
 UNMATCHED_ONLY = ("vibe", "apple", "spotify")  # 미등록 알림 대신 _unmatched에만 기록
 GIVE_UP_MINUTE = 15
 DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 실패가 아님
+POLL_GAP = 5       # 갱신 전이면 같은 구간 안에서 이만큼(초) 쉬고 다시 확인
+HOURLY_POLLS = 8   # 정각 확인 재요청 최대 횟수
+REPORT_POLLS = 4   # 리포트 확인 재요청 최대 횟수
+POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
 
 
 def _kst(s: str) -> datetime:
@@ -110,16 +114,51 @@ class _Run:
     # ---- 정각 차트 ----
     def hourly(self) -> None:
         hour = self.slot.replace(minute=0, second=0, microsecond=0)
-        for job in HOURLY_JOBS:
-            saved = (self.store.has_hour_graph(hour) if job.platform is None
-                     else self.store.has_snapshot(job.name, hour))
-            if not saved:
+        todo = [job for job in HOURLY_JOBS
+                if not (self.store.has_hour_graph(hour) if job.platform is None
+                        else self.store.has_snapshot(job.name, hour))]
+        melon_jobs = [j for j in todo if j.platform == "melon" or j.name == "melon_hot100_graph"]
+        others = [j for j in todo if j not in melon_jobs]
+        confirm = next((j for j in melon_jobs if j.name == "melon_realtime"), None)
+        hold = False  # 멜론이 아직 이전 시각이면 나머지 멜론 작업은 요청하지 않는다
+        if confirm is not None:
+            data = self._poll_hourly(confirm, hour)
+            if data is not None:
+                self.attempt(confirm.name, "melon", lambda: self._hourly_one(confirm, hour, data),
+                             job_key=confirm.name)
+                hold = _kst(data["rank_time"]) < hour and self.slot.minute < GIVE_UP_MINUTE
+        for job in melon_jobs + others:
+            if job is confirm:
+                continue
+            if hold and job in melon_jobs:
+                self.res["skipped"].append(f"{job.name}:pending")
+            else:
                 self.attempt(job.name, SITE_OF(job.url), lambda job=job: self._hourly_one(job, hour),
                              job_key=job.name)
 
-    def _hourly_one(self, job: HourlyJob, hour: datetime) -> None:
+    def _poll_hourly(self, job: HourlyJob, hour: datetime):
+        """멜론 실시간 차트를 받아 새 정각이 될 때까지 같은 구간 안에서 짧게 다시 받는다.
+
+        받은 응답(마지막 것)을 돌려준다. 요청이 실패하면 None (실패 기록은 attempt가 한다).
+        """
+        got = {}
+        polls = 0
+        while True:
+            got.clear()
+            if not self.attempt(job.name, "melon", lambda: got.update(data=job.fetch(self.client, self.slot)),
+                                job_key=job.name):
+                return None
+            data = got["data"]
+            if (_kst(data["rank_time"]) >= hour or polls >= HOURLY_POLLS or hour.hour in DAWN_HOURS
+                    or self.client.remaining("melon") < POLL_RESERVE):
+                return data
+            polls += 1
+            self.client.sleep(POLL_GAP)
+
+    def _hourly_one(self, job: HourlyJob, hour: datetime, data: dict | None = None) -> None:
         site = SITE_OF(job.url)
-        data = job.fetch(self.client, self.slot)
+        if data is None:
+            data = job.fetch(self.client, self.slot)
         got = _kst(data["rank_time"])
         if job.platform is None:  # 시간 그래프는 5분마다 갱신되므로 시 단위로 비교
             got = got.replace(minute=0)
@@ -214,10 +253,11 @@ class _Run:
         snaps = {k: self.store.latest_snapshot(k) for k in REPORT_CHARTS}
         top100 = {str(e["song_id"]): e for e in (snaps.get("melon_top100") or {}).get("entries", [])}
         rows = []
-        for t in select_report_targets(self.songs, snaps):
+        for i, t in enumerate(select_report_targets(self.songs, snaps)):
             # 매번 can_request를 다시 확인하므로 차단되면 남은 대상은 요청 없이 건너뛴다
-            self.attempt(f"reports:{t['song_id']}", "melon", lambda t=t: self._report_one(t, top100, rows),
-                         job_key="melon_reports")
+            fn = ((lambda t=t: self._report_one(t, top100, rows, self._poll_report(t))) if i == 0
+                  else (lambda t=t: self._report_one(t, top100, rows)))
+            self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
         if rows:
             rows.sort(key=lambda r: r["rank"])
             self.store.append_top3(self.slot, rows)
@@ -232,8 +272,21 @@ class _Run:
         day = self.slot.date() - timedelta(days=1 if hh > self.slot.hour else 0)
         return day.strftime("%Y.%m.%d")
 
-    def _report_one(self, t: dict, top100: dict, rows: list) -> None:
-        data = self.client.get_json(melon.report_url(t["song_id"]))
+    def _poll_report(self, t: dict) -> dict:
+        """첫 곡 리포트의 기준 시각(HH:MM)이 구간 시각이 될 때까지 같은 구간 안에서 다시 받는다 (마지막 응답을 돌려줌)."""
+        want = self.slot.strftime("%H:%M")
+        polls = 0
+        while True:
+            data = self.client.get_json(melon.report_url(t["song_id"]))
+            if (melon.parse_report(data, day=self._report_day(data))["recent_time"][11:16] == want or polls >= REPORT_POLLS
+                    or self.client.remaining("melon") < POLL_RESERVE):
+                return data
+            polls += 1
+            self.client.sleep(POLL_GAP)
+
+    def _report_one(self, t: dict, top100: dict, rows: list, data: dict | None = None) -> None:
+        if data is None:
+            data = self.client.get_json(melon.report_url(t["song_id"]))
         r = melon.parse_report(data, day=self._report_day(data))
         self.status.ok("melon")
         self.status.ok("melon_reports")
@@ -261,12 +314,12 @@ def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
     jobs = due_jobs(slot)
     if "hourly" in jobs:
         run.hourly()
-    if "daily_check" in jobs:
-        run_daily(run)
-    if "five" in jobs:
-        run.attempt("five", "melon", run.five, job_key="melon_five")
     if "reports" in jobs:
         run.attempt("reports", "melon", run.reports, job_key="melon_reports")
+    if "five" in jobs:
+        run.attempt("five", "melon", run.five, job_key="melon_five")
+    if "daily_check" in jobs:
+        run_daily(run)
     try:
         store.write_latest(build_latest(slot, store, status, songs, run.fresh))
     except Exception:  # latest.json 실패가 알림·정리를 막지 않게

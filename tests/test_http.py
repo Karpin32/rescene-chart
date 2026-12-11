@@ -97,6 +97,21 @@ class HttpTest(unittest.TestCase):
             c.get(MELON)
         self.assertEqual(len(t.calls), 20)
 
+    def test_remaining_counts_down_and_stops_at_zero(self):
+        t = Fake()
+        c = self.client(t, dev=True)
+        self.assertEqual(c.remaining("melon"), 20)
+        c.get(MELON)
+        c.get(MELON)
+        self.assertEqual(c.remaining("melon"), 18)
+        self.assertEqual(c.remaining("bugs"), 20)
+        for _ in range(18):
+            c.get(MELON)
+        self.assertEqual(c.remaining("melon"), 0)
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"melon": {"hour": c._hour_key(), "count": 99}}, f)
+        self.assertEqual(c.remaining("melon"), 0)  # 0 미만으로 내려가지 않는다
+
     def test_retries_count_toward_cap(self):
         t = Fake([(500, b""), (200, b"ok")])
         c = self.client(t)
