@@ -193,3 +193,8 @@
 }
 .five-table tr.five-dim td.c-five-song { opacity: 1; }
 .five-table tr.five-dim td.c-five-song .five-song { opacity: 0.5; }
+.five-tip { position: absolute; z-index: 5; pointer-events: none; min-width: 160px; max-width: 220px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 8px 10px; font-size: 13px; }
+.five-tip[hidden] { display: none; }
+.five-tip-title { display: flex; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.five-tip-artist { color: var(--text-dim); font-size: 12px; margin: 2px 0 4px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.five-tip-val { font-variant-numeric: tabular-nums; margin-left: 14px; }

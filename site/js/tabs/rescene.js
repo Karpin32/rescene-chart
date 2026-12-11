@@ -562,6 +562,56 @@ function xLabel(hour, n) {
   return `${two((hour + Math.floor(n / 60)) % 24)}:${two(n % 60)}`;
 }
 
+// 마우스(손가락)를 선 가까이 대면 그 곡 이름·가수·값을 보여 주고 그 선을 강조한다.
+function fiveTip(u, d, colors) {
+  if (u._fiveFocusing) return;
+  let tip = u.over.querySelector(".five-tip");
+  if (!tip) {
+    tip = el("div", "five-tip");
+    u.over.append(tip);
+  }
+  const { left, top, idx } = u.cursor;
+  let best = -1;
+  let bestDist = 28; // 이 거리(px) 안의 선만 잡는다
+  if (idx != null && left >= 0 && top >= 0) {
+    for (let i = 1; i < u.data.length; i++) {
+      const v = u.data[i][idx];
+      if (v == null) continue;
+      const dist = Math.abs(u.valToPos(v, "y") - top);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    }
+  }
+  if (best !== u._fiveFocus) {
+    u._fiveFocus = best;
+    // 그래프를 다시 그리는 강조는 커서 처리 밖에서 한다(안에서 하면 커서 처리가 다시 불린다).
+    cancelAnimationFrame(u._fiveRaf);
+    u._fiveRaf = requestAnimationFrame(() => {
+      u._fiveFocusing = true;
+      u.setSeries(u._fiveFocus > 0 ? u._fiveFocus : null, { focus: u._fiveFocus > 0 });
+      u._fiveFocusing = false;
+    });
+  }
+  if (best < 0) {
+    tip.hidden = true;
+    return;
+  }
+  const r = d.rows[best - 1];
+  const m = d.cols[idx];
+  const when = `${two((d.hour + Math.floor(m / 60)) % 24)}:${two(m % 60)}`;
+  const dot = el("span", "five-dot");
+  dot.style.background = r.rescene ? colors.get(r.song_id) : "rgba(140, 140, 160, 0.8)";
+  const head = el("div", "five-tip-title");
+  head.append(dot, document.createTextNode(r.title));
+  tip.replaceChildren(head, el("div", "five-tip-artist", r.artist),
+    el("div", "five-tip-val", `${when} · ${u.data[best][idx].toFixed(5)}${r.rank != null ? ` · 지금 ${r.rank}위` : ""}`));
+  tip.hidden = false;
+  const x = u.valToPos(m, "x");
+  const y = u.valToPos(u.data[best][idx], "y");
+  const w = u.over.clientWidth;
+  tip.style.left = `${Math.min(Math.max(x + 12, 0), Math.max(w - 220, 0))}px`;
+  tip.style.top = `${Math.max(y - 70, 0)}px`;
+}
+
 const RS_COLORS = ["--accent", "#e0408a", "#f59e0b", "#14b8a6"];
 const fmt5 = (v) => (v == null ? "-" : v.toFixed(5));
 
@@ -591,7 +641,9 @@ function paintFive() {
   f.chart = lineChart(f.graph, {
     height: window.innerWidth < 900 ? 320 : 420,
     legend: { show: false },
-    cursor: { drag: { x: false, y: false } },
+    focus: { alpha: 0.25 },
+    cursor: { drag: { x: false, y: false }, focus: { prox: -1 } },
+    hooks: { setCursor: [(u) => fiveTip(u, d, colors)] },
     scales: { x: { time: false } },
     axes: [
       { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line }, splits: () => d.cols, values: (u, v) => v.map((n) => xLabel(d.hour, n)) },
