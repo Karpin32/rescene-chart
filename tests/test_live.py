@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 from collector import live
@@ -294,6 +295,24 @@ class LiveTest(unittest.TestCase):
         v = self.store.read_json("live/version.json", None)
         self.assertNotIn("live/users.json", v["files"])
         self.assertNotIn("latest.json", v["files"])
+
+    def test_write_live_part_failure_keeps_others(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        with mock.patch("collector.live.build_users", side_effect=RuntimeError("boom")):
+            paths = live.write_live(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertIn("failed:users", paths)
+        self.assertEqual(paths[-1], "live/version.json")
+        self.assertIn("live/top100.json", paths)
+        self.assertIn("live/predict.json", paths)
+        v = self.store.read_json("live/version.json", None)
+        self.assertIn("live/predict.json", v["files"])
+        self.assertNotIn("live/users.json", v["files"])
+
+    def test_users_yesterday_file_not_dict(self):
+        self.put_users(("2026-12-11", 21), [(1, "A", 7)])
+        self.store.write_json("users/2026-12-10/21.json", [1, 2])
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        self.assertIsNone(doc["by_rank"][0]["yesterday"])
 
     def test_write_live_includes_users(self):
         self.put_top("2026-12-11T21:00+09:00", [entry(1, "A")])

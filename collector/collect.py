@@ -515,7 +515,9 @@ def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
     except Exception:  # latest.json 실패가 알림·정리를 막지 않게
         run.res["failed"].append("latest")
     try:
-        live.write_live(slot, store, songs)
+        for x in live.write_live(slot, store, songs):
+            if x.startswith("failed:"):
+                run.res["failed"].append("live:" + x[7:])
     except Exception:  # live 파일 실패가 알림·정리를 막지 않게
         run.res["failed"].append("live")
     alerts.sync(status.alerts_needed())

@@ -99,6 +99,12 @@ class CollectTest(unittest.TestCase):
         sync.assert_called_once()
         self.assertTrue(self.exists("latest.json"))
 
+    def test_run_slot_live_part_failure_named(self):
+        with mock.patch("collector.live.build_users", side_effect=RuntimeError("boom")):
+            res = self.run_at(22, 0)
+        self.assertIn("live:users", res["failed"])
+        self.assertTrue(self.exists("live/version.json"))
+
     def test_run_slot_writes_live_files(self):
         res = self.run_at(22, 0)
         self.assertNotIn("live", res["failed"])

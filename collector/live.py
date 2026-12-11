@@ -1,6 +1,6 @@
 """사이트용 live 파일 내용 만들기. 수집기가 저장한 파일만 읽는다(요청 없음).
 
-build_*·listeners_doc은 dict만 돌려주고, 파일은 record_hits만 쓴다(predict_hits/).
+build_*·listeners_doc은 dict만 돌려준다. 파일은 record_hits(predict_hits/)·build_users(users_peak.json)·write_live(live/)가 쓴다.
 """
 import hashlib
 import os
@@ -249,6 +249,12 @@ def _users_by_song(doc):
     return {str(s["song_id"]): s.get("users") for s in doc.get("songs", []) if isinstance(s, dict) and "song_id" in s}
 
 
+def _users_by_rank(doc):
+    if not isinstance(doc, dict):
+        return {}
+    return {s.get("rank"): s.get("users") for s in doc.get("songs", []) if isinstance(s, dict)}
+
+
 def build_users(slot: datetime, store):
     """실시간 1~3위 곡의 이용자수 25시간표. users 파일이 하나도 없으면 None. users_peak.json을 갱신해 쓴다."""
     h0 = _hour(slot)
@@ -299,9 +305,7 @@ def build_users(slot: datetime, store):
                           "ages": s.get("ages"), "peak": peak, "hours": hours})
     if new_peaks != peaks:
         store.write_json("users_peak.json", new_peaks)
-    yesterday = {s.get("rank"): s.get("users")
-                 for s in (store.read_json(_users_rel(base_hour - timedelta(hours=24)), None) or {}).get("songs", [])
-                 if isinstance(s, dict)}
+    yesterday = _users_by_rank(store.read_json(_users_rel(base_hour - timedelta(hours=24)), None))
     by_rank = [{"rank": s["rank"], "now": s.get("users"), "yesterday": yesterday.get(s["rank"])}
                for s in sorted(targets, key=lambda x: x["rank"])]
     return {"updated_at": fmt(slot.astimezone(KST)), "rank_time": base.get("rank_time"),
@@ -317,16 +321,25 @@ def _file_hash(store, rel):
 
 
 def write_live(slot: datetime, store, songs) -> list:
-    """live 파일을 쓰고 쓴 경로를 돌려준다. live/version.json은 항상 마지막."""
-    record_hits(slot, store)
-    parts = (("live/top100.json", build_top100(slot, store, songs)),
-             ("live/predict.json", build_predict(slot, store, songs)),
-             ("live/users.json", build_users(slot, store)))
+    """live 파일을 쓰고 쓴 경로를 돌려준다. 실패한 부분은 "failed:이름"으로 넣고 나머지는 계속한다.
+    live/version.json은 항상 마지막."""
+    out = []
+    try:
+        record_hits(slot, store)
+    except Exception:
+        out.append("failed:hits")
+    parts = (("top100", "live/top100.json", lambda: build_top100(slot, store, songs)),
+             ("predict", "live/predict.json", lambda: build_predict(slot, store, songs)),
+             ("users", "live/users.json", lambda: build_users(slot, store)))
     paths = []
-    for rel, doc in parts:
-        if doc is not None:
-            store.write_json(rel, doc)
-            paths.append(rel)
+    for name, rel, fn in parts:
+        try:
+            doc = fn()
+            if doc is not None:
+                store.write_json(rel, doc)
+                paths.append(rel)
+        except Exception:
+            out.append(f"failed:{name}")
     files = {}
     for rel in ["latest.json"] + paths:
         hsh = _file_hash(store, rel)
@@ -334,4 +347,4 @@ def write_live(slot: datetime, store, songs) -> list:
             files[rel] = hsh
     store.write_json("live/version.json", {"updated_at": fmt(slot.astimezone(KST)),
                                            "poll_ms": POLL_MS, "files": files})
-    return paths + ["live/version.json"]
+    return paths + out + ["live/version.json"]
