@@ -1,3 +1,478 @@
-// 이 탭은 Task 5 이후에 채운다.
-export function mount(el, store) {}
-export function update(store) {}
+// 리센느 탭: 플랫폼 진입 현황, 곡 × 플랫폼 순위표, 곡 상세 패널.
+import { renderTable, lineChart } from "../ui.js";
+import { num, rankChange, kstParts, basis } from "../lib/format.js";
+import { PLATFORM_COLUMNS, entryCount, trend, peakAndStreak, neighborGap } from "../lib/songstats.js";
+
+const two = (n) => String(n).padStart(2, "0");
+const HOUR = 3600000;
+
+const CHART_LABELS = {
+  melon_top100: "멜론 TOP100",
+  melon_realtime: "멜론 실시간",
+  melon_hot100_d100: "멜론 HOT100",
+  genie_realtime: "지니 실시간",
+  bugs_realtime: "벅스 실시간",
+  bugs_daily: "벅스 일간",
+  flo_24h: "플로 24시간",
+  vibe_today: "바이브",
+  apple_kr: "애플뮤직",
+  spotify_kr_daily: "스포티파이",
+  youtube_kr_weekly: "유튜브",
+  melon_daily: "멜론 일간",
+  genie_daily: "지니 일간",
+};
+const CHART_ORDER = Object.keys(CHART_LABELS);
+const PERIODS = [[1, "24시간"], [7, "7일"], [30, "30일"]];
+
+let ctx = null; // 마운트마다 새로 만든다
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+const songPath = (key, ym) => `songs/${encodeURIComponent(key)}/${ym}.json`;
+const ymOf = (t) => `${t.y}-${two(t.mo)}`;
+
+// ---- 표 ----
+
+function cellOf(platforms, key, k) {
+  const c = platforms && platforms[key] ? platforms[key][k] : null;
+  return c && typeof c.rank === "number" ? c : null;
+}
+
+function platformRows(store) {
+  const latest = store.get("latest.json");
+  if (!latest || !latest.platforms) return [];
+  const keys = Object.keys(latest.platforms);
+  const rows = keys.map((key, i) => {
+    const cells = latest.platforms[key] || {};
+    const entered = PLATFORM_COLUMNS.some(([rt, d]) => cellOf(latest.platforms, key, rt) || (d && cellOf(latest.platforms, key, d)));
+    const melon = cellOf(latest.platforms, key, "melon_top100");
+    const title = (latest.songs && latest.songs[key] && latest.songs[key].title) || key;
+    return { key, title, cells, entered, melon: melon ? melon.rank : Infinity, i };
+  });
+  rows.sort((a, b) => (b.entered - a.entered) || (a.melon - b.melon) || (a.i - b.i));
+  return rows;
+}
+
+function titles(store) {
+  const latest = store.get("latest.json");
+  const out = {};
+  if (latest && latest.songs) for (const [k, v] of Object.entries(latest.songs)) out[k] = (v && v.title) || k;
+  return out;
+}
+
+function platformCell(row, [rt, daily]) {
+  const box = el("div", "pcell");
+  const main = row.cells[rt];
+  if (main && typeof main.rank === "number") {
+    const top = el("div", "pcell-main");
+    top.append(el("span", "pcell-rank", String(main.rank)));
+    if (main.rank_change != null) {
+      const c = rankChange(main.rank_change, false);
+      if (c.dir !== "same") top.append(el("span", "chg " + c.dir, c.text));
+    }
+    box.append(top);
+  } else {
+    box.append(el("div", "pcell-main pcell-none", "-"));
+  }
+  if (daily) {
+    const d = row.cells[daily];
+    box.append(el("div", "pcell-daily", d && typeof d.rank === "number" ? `일간 ${d.rank}` : "일간 -"));
+  }
+  return box;
+}
+
+function columns() {
+  return [
+    {
+      label: "곡",
+      cls: "c-song",
+      render: (r) => {
+        const a = el("a", "song-link", r.title);
+        a.href = `#/rescene/${encodeURIComponent(r.key)}`;
+        return a;
+      },
+    },
+    ...PLATFORM_COLUMNS.map((col) => ({ label: col[2], cls: "c-plat", render: (r) => platformCell(r, col) })),
+  ];
+}
+
+function paintEntry() {
+  const c = ctx;
+  const latest = c.store.get("latest.json");
+  c.entryBox.replaceChildren();
+  if (!latest || !latest.platforms) {
+    c.entryBox.append(el("p", "placeholder", "아직 받은 데이터가 없습니다"));
+    return;
+  }
+  const r = entryCount(latest.platforms, titles(c.store));
+  c.entryBox.append(el("div", "entry-count", `${r.total}개 차트 중 ${r.inCharts}개 진입`));
+  if (!r.best.length) {
+    c.entryBox.append(el("p", "placeholder", "지금 차트에 든 리센느 곡이 없습니다"));
+    return;
+  }
+  const ul = el("ul", "entry-list");
+  for (const b of r.best) {
+    const li = el("li");
+    li.append(el("span", "entry-label", b.label), el("span", "entry-rank", `${b.rank}위`), el("span", "entry-title", b.title));
+    ul.append(li);
+  }
+  c.entryBox.append(ul);
+}
+
+function paintTable() {
+  const c = ctx;
+  const rows = platformRows(c.store);
+  if (!rows.length) {
+    c.tableBox.replaceChildren(el("p", "placeholder", "아직 받은 데이터가 없습니다"));
+    return;
+  }
+  renderTable(c.tableBox, columns(), rows, {
+    key: (r) => r.key,
+    rowClass: (r) => (r.key === c.key ? "row-selected" : ""),
+  });
+}
+
+// ---- 상세 ----
+
+export function mount(el0, store, param) {
+  el0.replaceChildren();
+  const h1 = el("h1", null, "리센느");
+  const entry = el("section", "card entry-card");
+  const eh = el("div", "card-head");
+  eh.append(el("h2", null, "플랫폼 진입 현황"));
+  const entryBox = el("div");
+  entry.append(eh, entryBox);
+
+  const tcard = el("section", "card melon-card");
+  const th = el("div", "card-head");
+  th.append(el("h2", null, "곡 × 플랫폼 순위"), el("span", "basis", "곡을 누르면 상세가 열립니다"));
+  const tableBox = el("div", "table-wrap rescene-table");
+  tcard.append(th, tableBox);
+
+  const main = el("div", "rescene-main");
+  main.append(entry, tcard);
+
+  const backdrop = el("div", "detail-backdrop");
+  backdrop.hidden = true;
+  const panel = el("aside", "detail");
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "곡 상세");
+  const layout = el("div", "rescene-layout");
+  layout.append(main, panel);
+  el0.append(h1, layout, backdrop);
+
+  ctx = { store, entryBox, tableBox, layout, panel, backdrop, key: null, det: null, seq: 0 };
+  const c = ctx;
+  backdrop.addEventListener("click", () => closeDetail());
+  c.tableBox.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    const tr = e.target.closest("tr[data-key]");
+    if (tr) location.hash = `#/rescene/${encodeURIComponent(tr.dataset.key)}`;
+  });
+  paintEntry();
+  paintTable();
+  open(param || null);
+}
+
+export function update(store) {
+  if (!ctx) return;
+  ctx.store = store;
+  paintEntry();
+  paintTable();
+  if (ctx.key) {
+    const latest = store.get("latest.json");
+    const known = latest && latest.songs && latest.songs[ctx.key];
+    if (known && ctx.titleEl) ctx.titleEl.textContent = known.title || ctx.key;
+    if (ctx.unknownEl) ctx.unknownEl.hidden = !!known || !latest;
+    paintLive();
+    paintGraph();
+    paintPeaks();
+  }
+}
+
+function closeDetail() {
+  if (location.hash.startsWith("#/rescene/")) location.hash = "#/rescene";
+  else open(null);
+}
+
+export function open(key) {
+  if (!ctx) return;
+  const c = ctx;
+  c.seq++;
+  c.key = key;
+  c.det = null;
+  document.body.classList.toggle("detail-open", !!key);
+  c.layout.classList.toggle("has-detail", !!key);
+  c.panel.hidden = !key;
+  c.backdrop.hidden = !key;
+  paintTable();
+  if (!key) {
+    c.panel.replaceChildren();
+    return;
+  }
+  const latest = c.store.get("latest.json");
+  const known = latest && latest.songs && latest.songs[key];
+  const title = known ? known.title || key : key;
+  c.det = { records: null, chart: null, days: 1, chartObj: null, graphSrc: null };
+  buildPanel(title, !!known);
+  paintLive();
+  loadRecords(key);
+}
+
+function buildPanel(title, known) {
+  const c = ctx;
+  const head = el("div", "detail-head");
+  c.titleEl = el("h2", null, title);
+  head.append(c.titleEl);
+  const close = el("button", "detail-close", "닫기");
+  close.type = "button";
+  close.setAttribute("aria-label", "상세 닫기");
+  close.addEventListener("click", closeDetail);
+  head.append(close);
+
+  c.live = el("div", "detail-live");
+  const gcard = el("section", "detail-sec");
+  gcard.append(el("h3", null, "순위 추이"));
+  const ctl = el("div", "graph-ctl");
+  c.chartSel = el("select");
+  c.chartSel.setAttribute("aria-label", "차트 선택");
+  c.chartSel.addEventListener("change", () => { c.det.chart = c.chartSel.value; paintGraph(); });
+  c.periodBox = el("div", "period");
+  for (const [d, label] of PERIODS) {
+    const b = el("button", "chip", label);
+    b.type = "button";
+    b.dataset.days = String(d);
+    b.addEventListener("click", () => {
+      c.det.days = d;
+      paintPeriod();
+      loadRecords(c.key);
+    });
+    c.periodBox.append(b);
+  }
+  ctl.append(c.chartSel, c.periodBox);
+  c.graphBox = el("div", "graph-box");
+  gcard.append(ctl, c.graphBox);
+
+  c.peaks = el("section", "detail-sec");
+  c.report = el("section", "detail-sec");
+
+  c.panel.replaceChildren(head);
+  c.unknownEl = el("p", "placeholder", "알 수 없는 곡입니다");
+  c.unknownEl.hidden = known || !c.store.get("latest.json");
+  c.panel.append(c.unknownEl, c.live, gcard, c.peaks, c.report);
+  paintPeriod();
+}
+
+function paintPeriod() {
+  for (const b of ctx.periodBox.children) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === ctx.det.days));
+}
+
+function months(now, days) {
+  const cur = ymOf(kstParts(now));
+  const from = ymOf(kstParts(new Date(now.getTime() - days * 24 * HOUR)));
+  return from === cur ? [cur] : [from, cur];
+}
+
+async function loadRecords(key) {
+  const c = ctx;
+  const my = c.seq;
+  const now = new Date();
+  const list = months(now, c.det.days);
+  const docs = await Promise.all(list.map((ym) => c.store.load(songPath(key, ym))));
+  if (ctx !== c || my !== c.seq) return;
+  c.det.records = docs.flatMap((d) => (Array.isArray(d) ? d : []));
+  c.det.loaded = true;
+  // 차트 선택 목록: 기록에 있는 차트
+  const seen = new Set(c.det.records.filter((r) => r && r.type === "rank").map((r) => r.chart));
+  const names = [...CHART_ORDER.filter((n) => seen.has(n)), ...[...seen].filter((n) => !CHART_ORDER.includes(n))];
+  c.det.charts = names;
+  if (!names.includes(c.det.chart)) c.det.chart = names.includes("melon_top100") ? "melon_top100" : names[0] || null;
+  c.chartSel.replaceChildren(...names.map((n) => new Option(CHART_LABELS[n] || n, n)));
+  if (c.det.chart) c.chartSel.value = c.det.chart;
+  paintGraph();
+  paintPeaks();
+}
+
+function fmtTime(iso) {
+  const m = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || "");
+  return m ? `${m[1]}.${m[2]} ${m[3]}:${m[4]}` : "";
+}
+
+function paintLive() {
+  const c = ctx;
+  if (!c || !c.live) return;
+  const key = c.key;
+  const top = c.store.get("live/top100.json");
+  const entry = top && Array.isArray(top.entries) ? top.entries.find((e) => e.rescene_key === key) : null;
+  const pred = c.store.get("live/predict.json");
+  const prow = pred && Array.isArray(pred.rows) ? pred.rows.find((r) => r.rescene_key === key) : null;
+  c.live.replaceChildren();
+
+  const s1 = el("section", "detail-sec");
+  s1.append(el("h3", null, "지금 듣는 사람"));
+  if (!entry) {
+    s1.append(el("p", "placeholder", top ? "멜론 TOP100 밖이라 감상자 수와 격차를 알 수 없습니다" : "아직 받은 데이터가 없습니다"));
+  } else {
+    const big = el("div", "big");
+    big.append(el("span", "big-num", entry.listeners == null ? "-" : num(entry.listeners)), el("span", "big-unit", entry.listeners == null ? "" : "명"));
+    if (top.listeners_time) big.append(el("span", "basis", basis(top.listeners_time, "listen")));
+    s1.append(el("div", "rank-line", `멜론 TOP100 ${entry.rank}위`), big);
+    const g = neighborGap(top, entry.song_id);
+    const ul = el("ul", "gap-lines");
+    const line = (pos, v) => {
+      const li = el("li");
+      li.textContent = v ? `${pos} 곡(${v.title})과 ${num(v.gap)}명 차이` : `${pos} 곡과의 차이 없음`;
+      return li;
+    };
+    ul.append(line("위", g.above), line("아래", g.below));
+    s1.append(ul);
+  }
+
+  const s2 = el("section", "detail-sec");
+  s2.append(el("h3", null, "다음 순위 예측"));
+  if (!prow) {
+    s2.append(el("p", "placeholder", top && !entry ? "멜론 TOP100 밖이라 예측이 없습니다" : "예측을 아직 받지 못했습니다"));
+  } else {
+    const dl = el("div", "pred-grid");
+    for (const [label, v] of [["30분", prow.p30], ["40분", prow.p40], ["50분", prow.p50]]) {
+      const b = el("div", "pred-item");
+      b.append(el("div", "pred-label", label), el("div", v == null ? "pred-val pending" : "pred-val", v == null ? "-" : `${v}위`));
+      dl.append(b);
+    }
+    s2.append(dl);
+    if (pred.target_time) s2.append(el("div", "basis", `${fmtTime(pred.target_time).slice(6)} 정각 순위 예측`));
+  }
+  c.live.append(s1, s2);
+
+  paintReport(entry);
+}
+
+async function paintReport(entry) {
+  const c = ctx;
+  const my = c.seq;
+  c.report.replaceChildren(el("h3", null, "리포트"));
+  if (!entry) {
+    c.report.append(el("p", "placeholder", "멜론 TOP100 밖이라 리포트가 없습니다"));
+    return;
+  }
+  if (c.reportKey === entry.song_id + ":" + my && c.reportDone) { fillReport(c.reportDone); return; }
+  c.report.append(el("p", "placeholder", "불러오는 중"));
+  const now = new Date();
+  const d = (t) => `${t.y}-${two(t.mo)}-${two(t.d)}`;
+  const today = d(kstParts(now));
+  const yday = d(kstParts(new Date(now.getTime() - 24 * HOUR)));
+  let doc = await c.store.load(`reports/${entry.song_id}/${today}.json`);
+  if (!Array.isArray(doc) || !doc.length) doc = await c.store.load(`reports/${entry.song_id}/${yday}.json`);
+  if (ctx !== c || my !== c.seq) return;
+  const last = Array.isArray(doc) && doc.length ? doc[doc.length - 1] : null;
+  c.reportKey = entry.song_id + ":" + my;
+  c.reportDone = last || {};
+  fillReport(c.reportDone);
+}
+
+function fillReport(last) {
+  const c = ctx;
+  c.report.replaceChildren(el("h3", null, "리포트"));
+  if (!last || !Object.keys(last).length) {
+    c.report.append(el("p", "placeholder", "리포트 기록이 없습니다"));
+    return;
+  }
+  const dl = el("dl", "report-list");
+  const item = (k, v) => {
+    const row = el("div", "report-item");
+    row.append(el("dt", null, k), el("dd", null, v));
+    dl.append(row);
+  };
+  item("어제 일간 순위", last.yesterday_daily_rank == null ? "-" : `${last.yesterday_daily_rank}위`);
+  item("첫 1위 날짜", last.first_no1_date || "-");
+  item("1위 횟수", last.no1_count == null ? "-" : num(last.no1_count));
+  c.report.append(dl);
+}
+
+function paintPeaks() {
+  const c = ctx;
+  if (!c || !c.peaks) return;
+  c.peaks.replaceChildren(el("h3", null, "최고 순위와 차트인"));
+  const det = c.det;
+  if (!det || !det.loaded) {
+    c.peaks.append(el("p", "placeholder", "불러오는 중"));
+    return;
+  }
+  if (!det.charts.length) {
+    c.peaks.append(el("p", "placeholder", "기록 없음"));
+    return;
+  }
+  const now = new Date();
+  const rows = det.charts.map((n) => ({ n, ...peakAndStreak(det.records, n, now) }));
+  const t = el("table", "table mini");
+  const hr = t.createTHead().insertRow();
+  for (const h of ["차트", "최고", "처음 찍은 때", "연속 차트인"]) hr.insertCell().textContent = h;
+  const body = t.createTBody();
+  for (const r of rows) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = CHART_LABELS[r.n] || r.n;
+    tr.insertCell().textContent = r.peak == null ? "-" : `${r.peak}위`;
+    tr.insertCell().textContent = fmtTime(r.peakTime);
+    tr.insertCell().textContent = r.streakHours ? `${r.streakHours}시간` : "-";
+  }
+  c.peaks.append(el("div", "table-wrap", null), el("p", "basis", "받은 기록(이번 달, 기간에 따라 지난달 포함) 기준"));
+  c.peaks.querySelector(".table-wrap").append(t);
+}
+
+function cssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function paintGraph() {
+  const c = ctx;
+  if (!c || !c.graphBox || !c.det) return;
+  const det = c.det;
+  if (!det.loaded) {
+    c.graphBox.replaceChildren(el("p", "placeholder", "불러오는 중"));
+    return;
+  }
+  const theme = document.documentElement.dataset.theme;
+  const sig = [det.chart, det.days, det.records, theme].join("|") + det.records.length;
+  if (det.graphSrc === sig) return;
+  det.graphSrc = sig;
+  if (det.chartObj) { det.chartObj.destroy(); det.chartObj = null; }
+  const t = det.chart ? trend(det.records, det.chart, new Date(), det.days) : { times: [], ranks: [] };
+  if (!t.ranks.some((v) => v != null)) {
+    c.graphBox.replaceChildren(el("p", "placeholder", "이 기간의 기록이 없습니다"));
+    return;
+  }
+  c.graphBox.replaceChildren();
+  const accent = cssVar("--accent", "#6d28d9");
+  const dim = cssVar("--text-dim", "#5b5670");
+  const line = cssVar("--line", "#dcd9ea");
+  det.chartObj = lineChart(c.graphBox, {
+    tzDate: (ts) => globalThis.uPlot.tzDate(new Date(ts * 1000), "Asia/Seoul"),
+    cursor: { drag: { x: false, y: false } },
+    legend: { show: false },
+    scales: {
+      x: { time: true },
+      y: { dir: -1, range: (u, mn, mx) => [Math.max(1, Math.floor(mn) - 1), Math.ceil(mx) + 1] },
+    },
+    axes: [
+      {
+        stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line },
+        values: (u, splits) => splits.map((ts) => {
+          const k = kstParts(new Date(ts * 1000));
+          return det.days > 1 && k.h === 0 ? `${two(k.mo)}.${two(k.d)}` : `${two(k.h)}:${two(k.mi)}`;
+        }),
+      },
+      { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line }, values: (u, v) => v.map((n) => (Number.isInteger(n) ? `${n}` : "")) },
+    ],
+    series: [
+      {},
+      { label: "순위", stroke: accent, width: 2.5, spanGaps: false, points: { show: true, size: 5 }, value: (u, v) => (v == null ? "-" : `${v}위`) },
+    ],
+    data: [t.times, t.ranks],
+  });
+}

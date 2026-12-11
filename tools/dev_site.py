@@ -3,6 +3,7 @@ import argparse
 import functools
 import http.server
 import pathlib
+import urllib.parse
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent.parent / "site"
 
@@ -11,7 +12,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     data_dir = None
 
     def translate_path(self, path):
-        clean = path.split("?", 1)[0].split("#", 1)[0]
+        clean = urllib.parse.unquote(path.split("?", 1)[0].split("#", 1)[0])
         if clean.startswith("/data/"):
             base = self.data_dir
             rest = clean[len("/data/"):]

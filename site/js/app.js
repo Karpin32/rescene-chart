@@ -15,11 +15,18 @@ const isLocal = DATA_BASE.startsWith("/");
 const store = createStore({ base: DATA_BASE, pollMs: isLocal ? DEFAULT_POLL_MS : RAW_POLL_MS });
 const view = document.getElementById("view");
 let current = null;
+let currentKey = null;
 let seq = 0; // 마지막 화면 요청만 반영하려는 번호
 
 async function show() {
   const path = location.hash.replace(/^#/, "") || "/";
-  const route = ROUTES[path];
+  // 곡 상세 주소: #/rescene/<key>. 리센느 탭으로 보내고 key를 넘긴다.
+  const detail = /^\/rescene\/(.+)$/.exec(path);
+  let param = null;
+  if (detail) {
+    try { param = decodeURIComponent(detail[1]); } catch (e) { param = null; }
+  }
+  const route = detail && param ? ROUTES["/rescene"] : ROUTES[path];
   if (!route) {
     location.replace("#/");
     return;
@@ -30,6 +37,12 @@ async function show() {
   }
   document.title = route.key === "main" ? "리센느 차트" : `${route.title} · 리센느 차트`;
   closeMore();
+  // 탭이 그대로이고 상세만 바뀌면 다시 그리지 않고 상세만 연다.
+  if (current && currentKey === route.key && typeof current.open === "function") {
+    seq++;
+    current.open(param);
+    return;
+  }
   const my = ++seq;
   let mod;
   try {
@@ -38,6 +51,7 @@ async function show() {
     if (my !== seq) return;
     console.warn("화면 불러오기 실패", e);
     current = null;
+    currentKey = null;
     view.replaceChildren();
     const p = document.createElement("p");
     p.className = "placeholder";
@@ -47,8 +61,9 @@ async function show() {
   }
   if (my !== seq) return; // 그 사이 다른 탭으로 바뀌었다
   current = mod;
+  currentKey = route.key;
   view.replaceChildren();
-  mod.mount(view, store);
+  mod.mount(view, store, param);
 }
 
 // 시계
