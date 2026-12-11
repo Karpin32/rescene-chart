@@ -79,7 +79,7 @@ def _short(e: Exception) -> str:
     """
     if isinstance(e, ParseError):
         return f"ParseError: {str(e)[:120]}"
-    st = getattr(e, "status", None)
+    st = getattr(e, "status", None) or getattr(e, "kind", None)  # HTTP 상태, 없으면 연결 실패 종류(timeout 등)
     return f"{type(e).__name__} {st}" if st else type(e).__name__
 
 

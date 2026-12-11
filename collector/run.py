@@ -126,6 +126,15 @@ def run_after(cmd, runner) -> None:
         print(f"--after-slot 명령 오류: {type(e).__name__}: {e}", flush=True)
 
 
+def melon_error(data) -> str:
+    try:
+        with open(os.path.join(data, "status.json"), encoding="utf-8") as f:
+            rec = json.load(f).get("melon") or {}
+        return f"{rec.get('last_error')} (연속 {rec.get('consecutive_failures')}회, {rec.get('failing_since')}부터)"
+    except (OSError, ValueError, AttributeError):
+        return "알 수 없음"
+
+
 def melon_stuck(data, now) -> bool:
     """멜론이 MELON_STUCK 넘게 연결 오류(FetchError)로만 실패 중인지. 403·429 차단은 쉬는 시간 규칙이 따로 있어 제외."""
     try:
@@ -169,7 +178,7 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
         now = clock()
         if not offline and now - started >= MIN_RUN_BEFORE_RESTART and melon_stuck(data, now):
             print(f"[{fmt(slot)}] 멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답하지 않아 실행을 끝냅니다 "
-                  "(다음 실행이 새 서버에서 시작)", flush=True)
+                  f"(다음 실행이 새 서버에서 시작). 마지막 오류: {melon_error(data)}", flush=True)
             break
 
 

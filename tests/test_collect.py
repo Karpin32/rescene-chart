@@ -1089,3 +1089,12 @@ class ShortErrorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortErrorTest(unittest.TestCase):
+    def test_short_keeps_failure_kind(self):
+        from collector.collect import _short
+        from collector.http import FetchError
+        self.assertEqual(_short(FetchError("u 요청 실패: timeout", kind="timeout")), "FetchError timeout")
+        self.assertEqual(_short(FetchError("u 서버 오류 HTTP 502", 502)), "FetchError 502")
+        self.assertEqual(_short(FetchError("x")), "FetchError")

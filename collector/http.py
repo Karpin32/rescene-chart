@@ -50,9 +50,29 @@ class BlockedError(Exception):
 
 
 class FetchError(Exception):
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, kind=None):
         super().__init__(message)
         self.status = status
+        self.kind = kind  # 연결 실패 종류: timeout·refused·reset·dns·ssl 또는 예외 이름 (HTTP 오류면 None)
+
+
+def fail_kind(e: BaseException) -> str:
+    """연결 실패 예외를 짧은 종류 이름으로. 막힘(응답 없음)과 거부·끊김·이름 풀이 실패를 구분하려는 것."""
+    import ssl
+    inner = e.reason if isinstance(e, urllib.error.URLError) and isinstance(e.reason, BaseException) else e
+    if isinstance(inner, (socket.timeout, TimeoutError)):
+        return "timeout"
+    if isinstance(inner, ConnectionRefusedError):
+        return "refused"
+    if isinstance(inner, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+        return "reset"
+    if isinstance(inner, socket.gaierror):
+        return "dns"
+    if isinstance(inner, ssl.SSLError):
+        return "ssl"
+    if isinstance(e, urllib.error.URLError) and "timed out" in str(e.reason):
+        return "timeout"
+    return type(inner).__name__
 
 
 class CapReached(Exception):
@@ -191,7 +211,8 @@ class Client:
                 status, content = self.transport(url, hdrs, TIMEOUT, data=body)
             except (socket.timeout, TimeoutError, urllib.error.URLError,
                     ConnectionError, OSError) as e:
-                last_err = FetchError(f"{url} 요청 실패: {type(e).__name__}")
+                kind = fail_kind(e)
+                last_err = FetchError(f"{url} 요청 실패: {kind}", kind=kind)
                 continue
             if status in (403, 429):
                 raise BlockedError(f"{url} 차단됨 (HTTP {status})", status)

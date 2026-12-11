@@ -68,6 +68,16 @@ jobs:
         with:
           python-version: "3.10"
 
+      - name: 실행 서버 주소와 멜론 접속 확인
+        # 멜론이 특정 서버 주소만 막는지 가리려고 실행마다 주소와 멜론 첫 접속 결과를 로그에 남긴다 (멜론 요청 1회)
+        continue-on-error: true
+        run: |
+          echo "실행 서버 주소: $(curl -s --max-time 10 https://api.ipify.org || echo 알수없음)"
+          URL="$(python -c "from collector.sources import melon; print(melon.report_url('603712834'))")"
+          curl -s -o /dev/null --max-time 15 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" \
+            -w "멜론 접속: HTTP %{http_code}, 연결 %{time_connect}초, 전체 %{time_total}초\n" "$URL" \
+            || echo "멜론 접속 실패 (curl 종료 코드 $?: 28=시간 초과, 7=연결 거부, 6=이름 풀이 실패, 35=보안 연결 실패)"
+
       - name: 수집 루프 (330분)
         id: loop
         env:

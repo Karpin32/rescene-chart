@@ -8,7 +8,7 @@ import urllib.error
 
 from collector.timeutil import KST
 from collector.http import (BlockedError, CapReached, Client, FetchError,
-                            SITE_OF)
+                            SITE_OF, fail_kind)
 
 MELON = "https://m.app.melon.com/chart/x"
 
@@ -49,6 +49,22 @@ class HttpTest(unittest.TestCase):
     def client(self, transport, dev=False):
         return Client(self.path, transport=transport, sleep=self.env.sleep,
                       clock=self.env.clock, dev=dev)
+
+    def test_fail_kind(self):
+        self.assertEqual(fail_kind(socket.timeout("timed out")), "timeout")
+        self.assertEqual(fail_kind(urllib.error.URLError(socket.timeout("timed out"))), "timeout")
+        self.assertEqual(fail_kind(urllib.error.URLError(ConnectionRefusedError())), "refused")
+        self.assertEqual(fail_kind(ConnectionResetError()), "reset")
+        self.assertEqual(fail_kind(urllib.error.URLError(socket.gaierror(-2, "Name or service not known"))), "dns")
+        self.assertEqual(fail_kind(urllib.error.URLError("<urlopen error timed out>")), "timeout")
+        self.assertEqual(fail_kind(OSError("x")), "OSError")
+
+    def test_connection_failure_kind_kept(self):
+        t = Fake([socket.timeout("t"), socket.timeout("t"), socket.timeout("t")])
+        with self.assertRaises(FetchError) as cm:
+            self.client(t).get(MELON)
+        self.assertEqual(cm.exception.kind, "timeout")
+        self.assertIsNone(cm.exception.status)
 
     def test_403_raises_blocked_without_retry(self):
         t = Fake([(403, b"")])
