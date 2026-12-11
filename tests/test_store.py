@@ -162,6 +162,26 @@ class StoreTest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.p("five_top", "2026-11-10", "10.json")))
         self.assertTrue(os.path.exists(self.p("five_top", "memo", "x.json")))
 
+    def test_save_predict_sorted_by_rank(self):
+        doc = {"slot": "2026-12-10T18:30+09:00", "recent_time": None, "mode": "full", "complete": True,
+               "requested": 2, "rows": [{"rank": 5, "song_id": "b"}, {"rank": 1, "song_id": "a"}]}
+        self.store.save_predict(datetime(2026, 12, 10, 18, 30, tzinfo=KST), doc)
+        got = self.store.read_json("predict/2026-12-10/18-30.json", None)
+        self.assertEqual([r["rank"] for r in got["rows"]], [1, 5])
+        self.assertEqual(got["complete"], True)
+
+    def test_prune_predict_keeps_50(self):
+        for rel in ("predict/2026-11-09/18-30.json", "predict/2026-11-09/18-40.json",
+                    "predict/2026-11-09/18-50.json", "predict/2026-11-10/18-30.json",
+                    "predict/memo/18-30.json"):
+            self.store.write_json(rel, {})
+        self.store.prune(date(2026, 12, 10))
+        self.assertFalse(os.path.exists(self.p("predict", "2026-11-09", "18-30.json")))
+        self.assertFalse(os.path.exists(self.p("predict", "2026-11-09", "18-40.json")))
+        self.assertTrue(os.path.exists(self.p("predict", "2026-11-09", "18-50.json")))
+        self.assertTrue(os.path.exists(self.p("predict", "2026-11-10", "18-30.json")))
+        self.assertTrue(os.path.exists(self.p("predict", "memo", "18-30.json")))
+
     def test_prune_downsamples_old_song_month(self):
         recs = [
             {"type": "listeners", "time": "2026-10-05T22:00+09:00", "listeners": 1},

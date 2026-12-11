@@ -3,12 +3,13 @@ import os
 import re
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 from collector.alerts import Alerts
 from collector.collect import run_slot
-from collector.http import Client
+from collector.http import CAPS, Client
+from collector.collect import PREDICT_BUDGET_SECONDS, PREDICT_RESERVE
 from collector.collect import GRAPH_POLLS, MAX_POLLS_PER_HOUR, POLL_GAP, POLL_RESERVE
 from collector.offline import HOURLY, Net, edit_json, fixtures, raw, set_time
 from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
@@ -420,7 +421,7 @@ class CollectTest(unittest.TestCase):
     def test_hourly_no_poll_when_budget_low(self):
         self.net.bodies.q["realtime"] = [rt_body("21:00")]
         with open(os.path.join(self.root, "http_state.json"), "w", encoding="utf-8") as f:
-            json.dump({"melon": {"hour": "2026-12-10T22", "count": 130 - POLL_RESERVE + 1}}, f)
+            json.dump({"melon": {"hour": "2026-12-10T22", "count": CAPS["melon"] - POLL_RESERVE + 1}}, f)
         self.run_at(22, 0)
         self.assertEqual(self.net.calls.count("realtime"), 1)
         self.assertNotIn(POLL_GAP, self.sleeps)
@@ -488,35 +489,157 @@ class CollectTest(unittest.TestCase):
     def test_reports_poll_first_target_until_fresh(self):
         self.run_at(22, 0)
         first = self._first_report_target()
-        self.net.bodies.q[("report", first)] = [report_body("22:20"), report_body("22:30")]
-        self.net.bodies["report"] = report_body("22:30")
+        self.net.bodies.q[("report", first)] = [report_body("22:10"), report_body("22:20")]
+        self.net.bodies["report"] = report_body("22:20")
         self.urls.clear()
         self.sleeps.clear()
-        self.run_at(22, 30)
+        self.run_at(22, 20)
         reports = [u for u in self.urls if "chartReport" in u]
         self.assertEqual(sum(u.endswith(f"songId={first}") for u in reports), 2)
         self.assertEqual(len(reports), 14)  # 첫 곡 2회 + 나머지 12곡 1회
         self.assertEqual(self.sleeps.count(POLL_GAP), 1)
         rep = self.read(f"reports/{first}/2026-12-10.json")
-        self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:30+09:00")
-        self.assertEqual(len([r for r in rep if r["slot"] == "2026-12-10T22:30+09:00"]), 1)
+        self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:20+09:00")
+        self.assertEqual(len([r for r in rep if r["slot"] == "2026-12-10T22:20+09:00"]), 1)
         tm = [r for r in self.read("timing/2026-12.json") if r["item"] == "melon_report"]
-        self.assertEqual([(r["target"], r["stale_checks"]) for r in tm][-1], ("2026-12-10T22:30+09:00", 1))
+        self.assertEqual([(r["target"], r["stale_checks"]) for r in tm][-1], ("2026-12-10T22:20+09:00", 1))
 
     def test_reports_poll_limit(self):
         self.run_at(22, 0)
         first = self._first_report_target()
-        self.net.bodies.q[("report", first)] = [report_body("22:20")]
-        self.net.bodies["report"] = report_body("22:30")
+        self.net.bodies.q[("report", first)] = [report_body("22:10")]
+        self.net.bodies["report"] = report_body("22:20")
         self.urls.clear()
         self.sleeps.clear()
-        self.run_at(22, 30)
+        self.run_at(22, 20)
         reports = [u for u in self.urls if "chartReport" in u]
         self.assertEqual(sum(u.endswith(f"songId={first}") for u in reports), 5)
         self.assertEqual(len(reports), 17)
         self.assertEqual(self.sleeps.count(POLL_GAP), 4)
         rep = self.read(f"reports/{first}/2026-12-10.json")
-        self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:20+09:00")  # 횟수를 다 써도 받은 값 저장
+        self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:10+09:00")  # 횟수를 다 써도 받은 값 저장
+
+    # ---- 30·40·50분 TOP100 100곡 ----
+    def predict_setup(self, n=5, hour="18:30"):
+        """TOP100 순위표가 n곡짜리(리센느 곡 없음)이고, 5분 그래프 등은 기본 fixture인 :30 구간 준비."""
+        self.net.bodies = Seq(fixtures("2026.12.11", hour))
+        ents = [{"rank": i + 1, "song_id": str(900000 + i + 1), "title": f"t{i + 1}", "artist": "other",
+                 "artist_ids": [], "rank_change": None, "is_new": False} for i in range(n)]
+        self.store.save_snapshot({"chart": "melon_top100", "rank_time": "2026-12-11T18:00+09:00", "entries": ents})
+        self.net.bodies["report"] = report_body(hour)
+        self.urls.clear()
+
+    def report_urls(self):
+        return [u for u in self.urls if "chartReport" in u]
+
+    def test_predict_batch_full_at_30(self):
+        self.predict_setup(5)
+
+        def pred(d):
+            d["response"]["RECENTTIME"] = "18:30"
+        self.net.bodies[("report", "900004")] = edit_json("melon_report_predicted.json", pred)
+        res = self.run_at(18, 30, day=11)
+        self.assertEqual(len(self.report_urls()), 5)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertTrue(doc["complete"])
+        self.assertEqual(doc["mode"], "full")
+        self.assertEqual(doc["requested"], 5)
+        self.assertEqual(doc["slot"], "2026-12-11T18:30+09:00")
+        self.assertEqual(doc["recent_time"], "2026-12-11T18:30+09:00")
+        self.assertEqual([r["rank"] for r in doc["rows"]], [1, 2, 3, 4, 5])
+        self.assertEqual([r["song_id"] for r in doc["rows"]], [str(900001 + i) for i in range(5)])
+        for r in doc["rows"]:
+            self.assertIsNotNone(r["listeners"])
+            self.assertEqual(r["recent_time"], "2026-12-11T18:30+09:00")
+        self.assertIsNotNone(doc["rows"][3]["prediction"])
+        self.assertIsNone(doc["rows"][0]["prediction"])
+        for i in (1, 2, 3):  # TOP3는 기존대로 reports에도 남는다
+            self.assertTrue(self.exists(f"reports/{900000 + i}/2026-12-11.json"))
+        for i in (4, 5):  # 나머지 TOP100 곡은 곡별 파일을 만들지 않는다
+            self.assertFalse(self.exists(f"reports/{900000 + i}/2026-12-11.json"))
+        self.assertEqual(len(self.read("top3/2026-12-11.json")), 3)  # TOP3 처리는 그대로
+        self.assertIn("reports", res["done"])
+
+    def test_predict_no_prediction_row_kept(self):
+        self.predict_setup(2)
+        self.run_at(18, 30, day=11)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertEqual(len(doc["rows"]), 2)
+        self.assertIsNone(doc["rows"][1]["prediction"])
+        self.assertIsNotNone(doc["rows"][1]["listeners"])
+
+    def _advance_per_report(self, seconds):
+        base = self.client.transport
+
+        def tick(url, headers, timeout, data=None):
+            out = base(url, headers, timeout, data=data)
+            if "chartReport" in url:
+                self.clock.t = self.clock.t + timedelta(seconds=seconds)
+            return out
+        self.client.transport = tick
+
+    def test_predict_budget_stops_batch(self):
+        self.predict_setup(10)
+        self._advance_per_report(60)
+        self.run_at(18, 30, day=11)
+        self.assertEqual(len(self.report_urls()), 4)  # 0, 60, 120, 180초에 요청; 240초에는 멈춤
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertFalse(doc["complete"])
+        self.assertEqual(doc["requested"], 4)
+        self.assertEqual(len(doc["rows"]), 4)
+        self.assertGreaterEqual(PREDICT_BUDGET_SECONDS, 200)
+
+    def test_predict_reserve_stops_batch(self):
+        self.predict_setup(10)
+        with open(os.path.join(self.root, "http_state.json"), "w", encoding="utf-8") as f:
+            json.dump({"melon": {"hour": "2026-12-11T18", "count": CAPS["melon"] - PREDICT_RESERVE - 2}}, f)
+        self.run_at(18, 30, day=11)
+        # 남은 한도 22 → 5분 그래프보다 앞서 리포트가 한도를 쓴다. 남은 한도가 20 미만이 되는 시점에 멈춘다
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertFalse(doc["complete"])
+        self.assertEqual(doc["requested"], 3)  # 22 → 21 → 20 → 19(<20)
+        self.assertEqual(len(self.report_urls()), 3)
+
+    def test_predict_block_stops_batch(self):
+        self.predict_setup(10)
+        self.net.status["report"] = 429
+        self.run_at(18, 30, day=11)
+        self.assertEqual(len(self.report_urls()), 1)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertFalse(doc["complete"])
+        self.assertEqual(doc["rows"], [])
+
+    def test_predict_parse_failure_drops_only_that_row(self):
+        self.predict_setup(4)
+        self.net.bodies[("report", "900002")] = b'{"response": {"RESULTCODE": "9"}}'
+        self.run_at(18, 30, day=11)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertTrue(doc["complete"])
+        self.assertEqual([r["rank"] for r in doc["rows"]], [1, 3, 4])
+
+    def test_predict_saves_midway_every_20_rows(self):
+        self.predict_setup(45)
+        saved = []
+        orig = self.store.save_predict
+        self.store.save_predict = lambda slot, doc: (saved.append((doc["complete"], len(doc["rows"]))),
+                                                      orig(slot, doc))[1]
+        self.run_at(18, 30, day=11)
+        self.assertEqual(saved, [(False, 20), (False, 40), (True, 45)])
+
+    def test_reports_at_20_unchanged(self):
+        self.predict_setup(5, hour="18:20")
+        self.run_at(18, 20, day=11)  # :20은 기존 동작
+        self.assertEqual(len(self.report_urls()), 3)  # TOP3만
+        self.assertFalse(self.exists("predict/2026-12-11/18-20.json"))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "predict")))
+
+    def test_predict_runs_at_40_and_50(self):
+        self.predict_setup(3, hour="18:40")
+        self.run_at(18, 40, day=11)
+        self.assertTrue(self.exists("predict/2026-12-11/18-40.json"))
+        self.net.bodies["report"] = report_body("18:50")
+        self.run_at(18, 50, day=11)
+        self.assertTrue(self.exists("predict/2026-12-11/18-50.json"))
 
     # ---- 1~3위 이용자수 그래프 ----
     def graph_slot_bodies(self):

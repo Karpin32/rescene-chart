@@ -1,6 +1,6 @@
 import unittest
 
-from collector.select import select_report_targets
+from collector.select import select_predict_targets, select_report_targets
 from collector.songs import load_songs
 
 SONGS = load_songs()
@@ -92,6 +92,45 @@ class SelectTest(unittest.TestCase):
                  "melon_hot100_d100": None}
         rows = select_report_targets(SONGS, snaps)
         self.assertEqual(rows, [{"song_id": "603712834", "key": "with", "reason": "rescene"}])
+
+    def _top100_with_rescene_at_45(self):
+        ents = filler(1, 44) + [rescene(45, "with")] + filler(46, 55)
+        return {"melon_top100": snap("melon_top100", ents)}
+
+    def test_predict_targets_keep_rescene_and_top3_first(self):
+        snaps = self._top100_with_rescene_at_45()
+        base = select_report_targets(SONGS, snaps)
+        rows = select_predict_targets(SONGS, snaps, limit=100)
+        self.assertEqual(len(base), 4)  # 리센느 1곡 + TOP3 3곡
+        self.assertEqual(rows[:4], base)
+        self.assertEqual([r["song_id"] for r in rows[4:8]], ["900004", "900005", "900006", "900007"])
+        self.assertTrue(all(r["reason"] == "top100" for r in rows[4:]))
+        ids = [r["song_id"] for r in rows]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(rows), 100)  # 100곡 전부, 중복 없음
+        self.assertEqual(rows[4]["key"], None)
+
+    def test_predict_targets_reduced_limit(self):
+        snaps = self._top100_with_rescene_at_45()
+        rows = select_predict_targets(SONGS, snaps, limit=30)
+        top = [r for r in rows if r["reason"] == "top100"]
+        self.assertEqual(len(top), 27)  # 4~30위 (1~3위는 TOP3로 앞에 있음)
+        self.assertEqual(top[-1]["song_id"], "900030")
+        self.assertIn("with", {r["key"] for r in rows})  # 45위 리센느 곡은 그대로 들어간다
+
+    def test_predict_targets_top100_rescene_song_keeps_key(self):
+        keys = ["dragon", "meme", "with", "finest-thing", "pretty-girl", "runaway", "busy-boy",
+                "mvp", "hello-xo", "love-echo", "bloom"]
+        ents = filler(1, 3) + [rescene(10 + i, k) for i, k in enumerate(keys)]
+        rows = select_predict_targets(SONGS, {"melon_top100": snap("melon_top100", ents)}, limit=100)
+        cut = [r for r in rows if r["reason"] == "top100" and r["key"] == "bloom"]
+        self.assertEqual(len(cut), 1)  # 상한 10곡에서 잘린 리센느 곡도 순위표에 있으면 붙고 key를 가진다
+
+    def test_predict_targets_without_top100(self):
+        snaps = {"melon_top100": None,
+                 "melon_realtime": snap("melon_realtime", filler(1, 3) + [rescene(5, "with")]),
+                 "melon_hot100_d100": None}
+        self.assertEqual(select_predict_targets(SONGS, snaps, limit=100), select_report_targets(SONGS, snaps))
 
 
 if __name__ == "__main__":

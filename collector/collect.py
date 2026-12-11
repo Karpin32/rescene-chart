@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from collector.daily import run_daily
 from collector.http import BlockedError, CapReached, FetchError, SITE_OF
 from collector.latest import build_latest
-from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
+from collector.select import CHARTS as REPORT_CHARTS, select_predict_targets, select_report_targets
 from collector.songs import RESCENE_ARTIST_ID, best_rank, match_entry, song_by_melon_id
 from collector.sources import ParseError, bugs, flo, genie, melon
 from collector.timing import Timing
@@ -45,9 +45,16 @@ HOURLY_POLLS = 8   # 정각 확인 재요청 최대 횟수
 REPORT_POLLS = 4   # 리포트 확인 재요청 최대 횟수
 GRAPH_POLLS = 6    # 1~3위 이용자수 그래프 확인 재요청 최대 횟수
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
-# 재확인(정각·리포트 합계) 시간당 총량 상한. 설계 최대 94회 + 35 <= 멜론 상한 130.
+# 재확인(정각·리포트 합계) 시간당 총량 상한. 설계 최대 94회 + 35 (멜론 상한 450 계산은 http.py 주석).
 # 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
 MAX_POLLS_PER_HOUR = 35
+# 30·40·50분 구간의 TOP100 100곡 리포트 배치
+PREDICT_MINUTES = (30, 40, 50)
+PREDICT_LIMIT_FULL = 100
+PREDICT_LIMIT_REDUCED = 30
+PREDICT_BUDGET_SECONDS = 200  # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
+PREDICT_RESERVE = 20          # 멜론 남은 한도가 이 값 미만이면 멈춘다
+PREDICT_SAVE_EVERY = 20       # 행이 이만큼 늘 때마다 중간 저장
 
 
 def _kst(s: str) -> datetime:
@@ -320,11 +327,14 @@ class _Run:
         snaps = {k: self.store.latest_snapshot(k) for k in REPORT_CHARTS}
         top100 = {str(e["song_id"]): e for e in (snaps.get("melon_top100") or {}).get("entries", [])}
         rows = []
-        for i, t in enumerate(select_report_targets(self.songs, snaps)):
-            # 매번 can_request를 다시 확인하므로 차단되면 남은 대상은 요청 없이 건너뛴다
-            fn = ((lambda t=t: self._report_one(t, top100, rows, self._poll_report(t))) if i == 0
-                  else (lambda t=t: self._report_one(t, top100, rows)))
-            self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
+        if self.slot.minute in PREDICT_MINUTES:
+            self._predict_batch(snaps, top100, rows)
+        else:
+            for i, t in enumerate(select_report_targets(self.songs, snaps)):
+                # 매번 can_request를 다시 확인하므로 차단되면 남은 대상은 요청 없이 건너뛴다
+                fn = ((lambda t=t: self._report_one(t, top100, rows, self._poll_report(t))) if i == 0
+                      else (lambda t=t: self._report_one(t, top100, rows)))
+                self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
         if rows:
             rows.sort(key=lambda r: r["rank"])
             # 파일 날짜도 행의 기준 시각으로 정한다 (자정 직후 전날 기준 값이 다른 날 파일에 중복되지 않게)
@@ -334,6 +344,44 @@ class _Run:
                                    "artist": r["artist"], "listeners": r["listeners"], "time": r["slot"]}
                                   for r in rows]
         self.res["done"].append("reports")
+
+    def _predict_stop(self) -> bool:
+        """곡 요청 직전 확인: 시간 예산을 넘었거나, 멜론 남은 한도가 적거나, 차단 중이면 멈춘다."""
+        return ((self.client.clock() - self.slot).total_seconds() >= PREDICT_BUDGET_SECONDS
+                or self.client.remaining("melon") < PREDICT_RESERVE
+                or not self.status.can_request("melon"))
+
+    def _predict_batch(self, snaps: dict, top100: dict, rows: list) -> None:
+        """TOP100 곡 전부의 리포트를 받아 예측·감상자 수를 predict/ 파일에 저장한다 (모드는 항상 full)."""
+        targets = select_predict_targets(self.songs, snaps, limit=PREDICT_LIMIT_FULL)
+        prows, state = [], {"recent": None}
+        start = self.client.requests_this_hour("melon")
+
+        def save(complete: bool) -> None:
+            self.store.save_predict(self.slot, {
+                "slot": fmt(self.slot), "recent_time": state["recent"], "mode": "full",
+                "complete": complete, "requested": max(0, self.client.requests_this_hour("melon") - start),
+                "rows": list(prows)})
+
+        complete, saved = True, 0
+        for i, t in enumerate(targets):
+            if self._predict_stop():
+                complete = False
+                break
+
+            def fn(t=t, i=i):
+                data = self._poll_report(t) if i == 0 else None
+                r = self._report_one(t, top100, rows, data, prows)
+                if state["recent"] is None:
+                    state["recent"] = r["recent_time"]
+            ok = self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
+            if not ok and f"reports:{t['song_id']}" in self.res["skipped"]:
+                complete = False  # 한도 도달·차단으로 요청하지 못함
+                break
+            if len(prows) - saved >= PREDICT_SAVE_EVERY:
+                saved = len(prows)
+                save(False)
+        save(complete)
 
     def _report_day(self, data) -> str:
         """리포트 시각(HH:MM)이 구간 시각보다 늦으면 전날 값이다 (자정 직후)."""
@@ -359,13 +407,15 @@ class _Run:
             self.client.count_poll()
             self.client.sleep(POLL_GAP)
 
-    def _report_one(self, t: dict, top100: dict, rows: list, data: dict | None = None) -> None:
+    def _report_one(self, t: dict, top100: dict, rows: list, data: dict | None = None,
+                    predict_rows: list | None = None) -> dict:
         if data is None:
             data = self.client.get_json(melon.report_url(t["song_id"]))
         r = melon.parse_report(data, day=self._report_day(data))
         self.status.ok("melon")
         self.status.ok("melon_reports")
-        self.store.append_report(r, self.slot)
+        if t["reason"] != "top100":  # TOP100 나머지 곡은 곡마다 파일이 생기지 않게 predict 파일에만 남긴다
+            self.store.append_report(r, self.slot)
         # 기록 시각은 구간 시각이 아니라 응답의 기준 시각이다. 기준 시각이 안 바뀐 응답을
         # 새 구간 값으로 남기지 않고, 같은 기준 시각 값은 저장소의 중복 방지 키로 한 번만 남는다.
         now = r["recent_time"]
@@ -383,6 +433,12 @@ class _Run:
             if e is not None:
                 rows.append({"slot": now, "rank": e["rank"], "song_id": str(t["song_id"]), "title": e["title"],
                              "artist": e["artist"], "listeners": r["listeners"], "prediction": pred})
+        if predict_rows is not None:
+            e = top100.get(str(t["song_id"]))
+            if e is not None:
+                predict_rows.append({"rank": e["rank"], "song_id": str(t["song_id"]),
+                                     "listeners": r["listeners"], "prediction": pred, "recent_time": now})
+        return r
 
 
 def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:

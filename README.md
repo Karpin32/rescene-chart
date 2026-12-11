@@ -38,7 +38,7 @@ python -m collector.run --slot 2026-12-10T22:00 --offline --data data-offline
 
 ## 개발 중 접속 한도
 
-개발하면서 실제 사이트에 접속할 때는 반드시 `COLLECTOR_DEV=1`을 켭니다. 사이트당 **1시간에 20회**까지만 요청하고, 한도에 닿으면 그 작업을 건너뜁니다(운영 한도: 멜론 130 / 벅스 10 / 플로 6 / 지니 12 / 바이브 4 / 애플 4 / 스포티파이 6). 사용 횟수는 `<data>/http_state.json`에 기록됩니다. 403·429 응답을 받으면 그 사이트는 60분 쉽니다.
+개발하면서 실제 사이트에 접속할 때는 반드시 `COLLECTOR_DEV=1`을 켭니다. 사이트당 **1시간에 20회**까지만 요청하고, 한도에 닿으면 그 작업을 건너뜁니다(운영 한도: 멜론 450 / 벅스 10 / 플로 6 / 지니 12 / 바이브 4 / 애플 4 / 스포티파이 6). 사용 횟수는 `<data>/http_state.json`에 기록됩니다. 403·429 응답을 받으면 그 사이트는 60분 쉽니다.
 
 ```
 set COLLECTOR_DEV=1            (윈도우 cmd)
@@ -67,6 +67,7 @@ data/
   users/YYYY-MM-DD/HH.json  멜론 실시간 차트 1~3위 24시간 이용자수·성비·연령대·시간 그래프 (계속 보관)
   five/YYYY-MM-DD.json     멜론 HOT100 5분 그래프
   five_top/YYYY-MM-DD/HH.json  멜론 TOP100 5분 그래프 (30일)
+  predict/YYYY-MM-DD/HH-MM.json  30·40·50분 TOP100 예측·감상자 수 (30일, 이후 :50만)
   reports/<곡 번호>/YYYY-MM-DD.json  멜론 곡별 리포트 (10분)
   top3/YYYY-MM-DD.json     TOP3 곡 리포트
   songs/<곡>/YYYY-MM.json  리센느 곡별 기록 (순위·5분 점수·감상자 수·예측)

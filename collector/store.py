@@ -11,6 +11,7 @@ from .timeutil import KST, fmt
 _DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$")
 _MONTH_RE = re.compile(r"^(\d{4})-(\d{2})\.json$")
 _HOUR_RE = re.compile(r"^(\d{2})\.json$")
+_PREDICT_KEEP_RE = re.compile(r"^\d{2}-50\.json$")
 
 
 def _kst(s: str) -> datetime:
@@ -162,6 +163,12 @@ class Store:
             dt -= timedelta(hours=1)
         self.write_json(f"five_top/{dt:%Y-%m-%d}/{dt:%H}.json", {**f, "slot": fmt(slot)})
 
+    def save_predict(self, slot: datetime, doc: dict) -> None:
+        """30·40·50분 TOP100 예측·감상자 수. 같은 구간 파일을 덮어쓴다(중간 저장 → 최종). rows는 순위 순."""
+        dt = slot.astimezone(KST)
+        rows = sorted(doc["rows"], key=lambda r: r["rank"])
+        self.write_json(f"predict/{dt:%Y-%m-%d}/{dt:%H-%M}.json", {**doc, "rows": rows})
+
     def append_report(self, r: dict, slot: datetime) -> None:
         slot = slot.astimezone(KST)
         item = {**r, "slot": fmt(slot)}
@@ -216,6 +223,24 @@ class Store:
                     day = None
                 if day is not None and day < cutoff:
                     shutil.rmtree(os.path.join(five_top, name), ignore_errors=True)
+        predict = self._path("predict")
+        if os.path.isdir(predict):
+            for name in os.listdir(predict):
+                m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", name)
+                try:
+                    day = date(int(m[1]), int(m[2]), int(m[3])) if m else None
+                except ValueError:
+                    day = None
+                d = os.path.join(predict, name)
+                if day is None or day >= cutoff or not os.path.isdir(d):
+                    continue
+                for f in os.listdir(d):
+                    if _PREDICT_KEEP_RE.match(f):  # :50 파일은 적중 기록용 요약이라 남긴다
+                        continue
+                    try:
+                        os.remove(os.path.join(d, f))
+                    except OSError:
+                        pass
         songs = self._path("songs")
         if not os.path.isdir(songs):
             return

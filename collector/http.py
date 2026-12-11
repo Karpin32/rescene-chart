@@ -15,7 +15,13 @@ TIMEOUT = 12
 TOTAL_TIMEOUT = 30  # 응답 하나를 다 받는 데 쓰는 최대 시간(초). 조금씩 계속 오는 응답에 멈추지 않게.
 MIN_GAP = 1.0
 RETRY_DELAYS = (5, 15)
-CAPS = {"melon": 130, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
+# 멜론 시간당 상한 450 계산 메모 (2026-12-11 결정, 30·40·50분 TOP100 100곡 조회 추가):
+#   기존 최대          약 94 + 재확인 35
+#   100곡 배치         3회(:30·:40·:50) x 약 95
+#   이용자수 그래프    최대 7
+#   TOP100 5분 그래프  12
+#   합계 약 450
+CAPS = {"melon": 450, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
         "apple": 4, "spotify": 6}
 DEV_CAP = 20
 POLLS_KEY = "_polls"  # http_state.json 안 이번 시간 재확인 횟수

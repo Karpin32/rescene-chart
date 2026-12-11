@@ -46,3 +46,23 @@ def select_report_targets(songs, snaps, cap=10):
             rows.append({"song_id": sid, "key": None, "reason": "top3"})
     return rows
 
+
+
+def select_predict_targets(songs, snaps, limit):
+    """기존 리포트 대상(리센느·TOP3)을 앞에 두고, TOP100 나머지 곡을 순위 순으로 붙인다.
+
+    붙는 곡은 rank <= limit 인 곡이고 reason은 "top100"이다. 리센느·TOP3는 limit와 상관없이 늘 들어간다.
+    """
+    rows = select_report_targets(songs, snaps)
+    top100 = snaps.get("melon_top100")
+    if not top100:
+        return rows
+    used = {r["song_id"] for r in rows}
+    for e in sorted(top100["entries"], key=lambda e: e["rank"]):
+        sid = str(e["song_id"])
+        if e["rank"] > limit or sid in used:
+            continue
+        used.add(sid)
+        song = match_entry(songs, e, "melon")
+        rows.append({"song_id": sid, "key": song["key"] if song else None, "reason": "top100"})
+    return rows
