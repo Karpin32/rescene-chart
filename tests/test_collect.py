@@ -259,13 +259,16 @@ class CollectTest(unittest.TestCase):
             realtime=edit_json("melon_realtime.json", lambda d: (set_time("2026.12.10", "22:00")(d), yoyo(d))),
             flo=json.dumps(flo_d, ensure_ascii=False).encode("utf-8"),
             five=edit_json("melon_five.json", five))
+        for s in self.songs:  # 등록 번호가 비어 있을 때 발견 기록을 보려고 비움
+            if s["key"] in ("with", "lucky-you"):
+                s["bugs_ids"], s["flo_ids"] = [], []
         self.run_at(22, 0)
         ranks = [r for r in self.read("songs/yoyo/2026-12.json") if r["type"] == "rank"]
         self.assertEqual(ranks, [{"type": "rank", "time": "2026-12-10T22:00+09:00", "chart": "melon_realtime",
                                   "rank": 10, "rank_change": ranks[0]["rank_change"]}])
         lr = self.read("songs/lucky-you/2026-12.json")
         self.assertEqual([(r["chart"], r["rank"]) for r in lr], [("flo_24h", 5)])
-        disc = self.read("discovered_ids.json")  # songs.json의 bugs/flo 번호가 비어 있어 fixture 곡도 기록됨
+        disc = self.read("discovered_ids.json")
         self.assertEqual(disc["lucky-you"], {"bugs": [], "flo": ["12345"]})
         self.assertEqual(disc["with"]["bugs"], ["6514886"])
         self.assertIn({"type": "five", "time": "2026-12-10T22:05+09:00", "score": mock.ANY, "rank": 2},

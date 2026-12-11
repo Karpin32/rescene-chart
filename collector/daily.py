@@ -58,7 +58,8 @@ DAILY_JOBS = (
     DailyJob("melon_daily", melon.DAILY_URL, "melon", _melon, True),
     DailyJob("genie_daily", genie.DAILY_URL, "genie", _genie, False),
     DailyJob("vibe_today", vibe.URL, "vibe",
-             lambda r: vibe.parse_today(r.client.get_json(vibe.URL)), False),
+             lambda r: vibe.parse_today(r.client.get_json(
+                 vibe.URL, headers={"Accept": "application/json"})), False),
     DailyJob("bugs_daily", bugs.DAILY_URL, "bugs",
              lambda r: bugs.parse_daily(_json(r.client.post_form(bugs.DAILY_URL, bugs.DAILY_FORM))), False),
     DailyJob("apple_kr", apple.URL, "apple",

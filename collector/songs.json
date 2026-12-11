@@ -44,10 +44,20 @@
     "melon_ids": [
       "37928381"
     ],
-    "bugs_ids": [],
-    "flo_ids": [],
+    "bugs_ids": [
+      "6259115"
+    ],
+    "flo_ids": [
+      "512384615"
+    ],
     "spotify_ids": [
       "6uosenLUNFZtOIih5T0qfV"
+    ],
+    "genie_ids": [
+      "107590768"
+    ],
+    "apple_ids": [
+      "1764485170"
     ]
   },
   {
@@ -70,10 +80,18 @@
     "melon_ids": [
       "37928383"
     ],
-    "bugs_ids": [],
+    "bugs_ids": [
+      "6259117"
+    ],
     "flo_ids": [],
     "spotify_ids": [
       "7FzDMnwPhj6qdTT2PRaSYi"
+    ],
+    "genie_ids": [
+      "107590770"
+    ],
+    "apple_ids": [
+      "1764485172"
     ]
   },
   {
@@ -144,10 +162,20 @@
     "melon_ids": [
       "39231685"
     ],
-    "bugs_ids": [],
-    "flo_ids": [],
+    "bugs_ids": [
+      "6320796"
+    ],
+    "flo_ids": [
+      "546315173"
+    ],
     "spotify_ids": [
       "1pBUzZE9PoKLoPxo6QxsG6"
+    ],
+    "genie_ids": [
+      "110778923"
+    ],
+    "apple_ids": [
+      "1822439986"
     ]
   },
   {
@@ -242,7 +270,9 @@
     "melon_ids": [
       "601719493"
     ],
-    "bugs_ids": [],
+    "bugs_ids": [
+      "6450604"
+    ],
     "flo_ids": [],
     "spotify_ids": [
       "1x0mG2CyQW5mjBX17ZfTUG"
@@ -256,10 +286,17 @@
     "melon_ids": [
       "602450078"
     ],
-    "bugs_ids": [],
-    "flo_ids": [],
+    "bugs_ids": [
+      "6488138"
+    ],
+    "flo_ids": [
+      "595700972"
+    ],
     "spotify_ids": [
       "26GehcyfHwgzfS0ok9yDYk"
+    ],
+    "genie_ids": [
+      "115753952"
     ]
   },
   {
@@ -282,10 +319,20 @@
     "melon_ids": [
       "603712834"
     ],
-    "bugs_ids": [],
-    "flo_ids": [],
+    "bugs_ids": [
+      "6514886"
+    ],
+    "flo_ids": [
+      "614547418"
+    ],
     "spotify_ids": [
       "6GNvsmhrkdPp5skYLq42nY"
+    ],
+    "genie_ids": [
+      "117530641"
+    ],
+    "apple_ids": [
+      "6828335406"
     ]
   },
   {
@@ -296,10 +343,20 @@
     "melon_ids": [
       "603712835"
     ],
-    "bugs_ids": [],
-    "flo_ids": [],
+    "bugs_ids": [
+      "6514887"
+    ],
+    "flo_ids": [
+      "614547419"
+    ],
     "spotify_ids": [
       "6t45ZC1w8QADl5HpeyJ3Rr"
+    ],
+    "genie_ids": [
+      "117530642"
+    ],
+    "apple_ids": [
+      "6828335411"
     ]
   },
   {

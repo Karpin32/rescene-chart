@@ -133,6 +133,9 @@ class PlatformsTest(unittest.TestCase):
         self.assertIsNone(self.store.latest_daily("vibe_today"))
 
     def test_daily_ranks_recorded_and_discovered(self):
+        for s in self.songs:  # 등록 번호가 비어 있을 때 발견 기록을 보려고 비움
+            if s["key"] == "love-attack":
+                s["apple_ids"] = []
         self.run_at(22, 10)  # apple_kr fixture의 12위가 LOVE ATTACK(리센느)
         recs = self.read("songs/love-attack/2026-12.json", [])
         self.assertTrue(any(r["chart"] == "apple_kr" and r["rank"] == 12 for r in recs), recs)
