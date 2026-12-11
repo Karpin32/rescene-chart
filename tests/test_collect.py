@@ -9,7 +9,7 @@ from unittest import mock
 from collector.alerts import Alerts
 from collector.collect import run_slot
 from collector.http import Client
-from collector.collect import POLL_GAP, POLL_RESERVE
+from collector.collect import MAX_POLLS_PER_HOUR, POLL_GAP, POLL_RESERVE
 from collector.offline import HOURLY, Net, edit_json, fixtures, raw, set_time
 from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
 from collector.songs import load_songs
@@ -421,6 +421,53 @@ class CollectTest(unittest.TestCase):
         for n in ("top100", "d100", "hourgraph"):
             self.assertEqual(self.net.calls.count(n), 1, n)
         self.assertIn("melon_realtime", res["failed"])
+
+    def set_polls(self, count, hour="2026-12-10T22"):
+        with open(os.path.join(self.root, "http_state.json"), "w", encoding="utf-8") as f:
+            json.dump({"_polls": {"hour": hour, "count": count}}, f)
+
+    def test_polls_counted_in_http_state(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00")]
+        self.run_at(22, 0)
+        self.assertEqual(self.client.polls_this_hour(), 8)
+        with open(os.path.join(self.root, "http_state.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["_polls"], {"hour": "2026-12-10T22", "count": 8})
+
+    def test_no_poll_when_hourly_poll_cap_reached(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00")]
+        self.set_polls(MAX_POLLS_PER_HOUR)
+        self.run_at(22, 0)
+        self.assertEqual(self.net.calls.count("realtime"), 1)
+        self.assertNotIn(POLL_GAP, self.sleeps)
+
+    def test_poll_cap_stops_midway_and_resets_next_hour(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00")]
+        self.set_polls(MAX_POLLS_PER_HOUR - 2)
+        self.run_at(22, 0)
+        self.assertEqual(self.net.calls.count("realtime"), 3)  # 재확인 2회만
+        self.assertEqual(self.client.polls_this_hour(), MAX_POLLS_PER_HOUR)
+        self.set_polls(MAX_POLLS_PER_HOUR, hour="2026-12-10T21")  # 지난 시간 기록은 세지 않음
+        self.clock.t = datetime(2026, 12, 10, 22, 5, tzinfo=KST)
+        self.assertEqual(self.client.polls_this_hour(), 0)
+
+    def test_report_no_poll_when_poll_cap_reached(self):
+        self.run_at(22, 0)
+        first = self._first_report_target()
+        self.net.bodies.q[("report", first)] = [report_body("22:20")]
+        self.set_polls(MAX_POLLS_PER_HOUR)
+        self.urls.clear()
+        self.sleeps.clear()
+        self.run_at(22, 30)
+        reports = [u for u in self.urls if "chartReport" in u]
+        self.assertEqual(sum(u.endswith(f"songId={first}") for u in reports), 1)
+        self.assertNotIn(POLL_GAP, self.sleeps)
+
+    def test_report_no_poll_at_dawn(self):
+        self.net.bodies = Seq(fixtures(hour="03:00"))
+        self.net.bodies["report"] = report_body("02:50")
+        self.run_at(3, 0)
+        self.assertNotIn(POLL_GAP, self.sleeps)
+        self.assertEqual(self.net.calls.count("report"), 13)
 
     def _first_report_target(self):
         snaps = {k: self.store.latest_snapshot(k) for k in REPORT_CHARTS}

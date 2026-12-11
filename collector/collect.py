@@ -43,6 +43,9 @@ POLL_GAP = 5       # 갱신 전이면 같은 구간 안에서 이만큼(초) 쉬
 HOURLY_POLLS = 8   # 정각 확인 재요청 최대 횟수
 REPORT_POLLS = 4   # 리포트 확인 재요청 최대 횟수
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
+# 재확인(정각·리포트 합계) 시간당 총량 상한. 설계 최대 94회 + 35 <= 멜론 상한 130.
+# 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
+MAX_POLLS_PER_HOUR = 35
 
 
 def _kst(s: str) -> datetime:
@@ -155,11 +158,16 @@ class _Run:
                 return None
             data = got["data"]
             if (_kst(data["rank_time"]) >= hour or polls >= HOURLY_POLLS or hour.hour in DAWN_HOURS
-                    or self.slot.minute >= GIVE_UP_MINUTE
-                    or self.client.remaining("melon") < POLL_RESERVE):
+                    or self.slot.minute >= GIVE_UP_MINUTE or not self._can_poll()):
                 return data
             polls += 1
+            self.client.count_poll()
             self.client.sleep(POLL_GAP)
+
+    def _can_poll(self) -> bool:
+        """멜론 본 요청 여유(POLL_RESERVE)와 이번 시간 재확인 총량(MAX_POLLS_PER_HOUR)이 모두 남았을 때만."""
+        return (self.client.remaining("melon") >= POLL_RESERVE
+                and self.client.polls_this_hour() < MAX_POLLS_PER_HOUR)
 
     def _hourly_one(self, job: HourlyJob, hour: datetime, data: dict | None = None) -> None:
         site = SITE_OF(job.url)
@@ -281,15 +289,19 @@ class _Run:
         return day.strftime("%Y.%m.%d")
 
     def _poll_report(self, t: dict) -> dict:
-        """첫 곡 리포트의 기준 시각(HH:MM)이 구간 시각이 될 때까지 같은 구간 안에서 다시 받는다 (마지막 응답을 돌려줌)."""
+        """첫 곡 리포트의 기준 시각(HH:MM)이 구간 시각이 될 때까지 같은 구간 안에서 다시 받는다 (마지막 응답을 돌려줌).
+
+        새벽(DAWN_HOURS)에는 다시 받지 않는다.
+        """
         want = self.slot.strftime("%H:%M")
         polls = 0
         while True:
             data = self.client.get_json(melon.report_url(t["song_id"]))
-            if (melon.parse_report(data, day=self._report_day(data))["recent_time"][11:16] == want or polls >= REPORT_POLLS
-                    or self.client.remaining("melon") < POLL_RESERVE):
+            if (melon.parse_report(data, day=self._report_day(data))["recent_time"][11:16] == want
+                    or polls >= REPORT_POLLS or self.slot.hour in DAWN_HOURS or not self._can_poll()):
                 return data
             polls += 1
+            self.client.count_poll()
             self.client.sleep(POLL_GAP)
 
     def _report_one(self, t: dict, top100: dict, rows: list, data: dict | None = None) -> None:

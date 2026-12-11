@@ -17,6 +17,7 @@ RETRY_DELAYS = (5, 15)
 CAPS = {"melon": 130, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
         "apple": 4, "spotify": 6}
 DEV_CAP = 20
+POLLS_KEY = "_polls"  # http_state.json 안 이번 시간 재확인 횟수
 
 _HOSTS = {
     "melon.com": "melon", "www.melon.com": "melon", "m2.melon.com": "melon",
@@ -111,6 +112,19 @@ class Client:
     def remaining(self, site: str) -> int:
         """이번 시간에 더 보낼 수 있는 요청 수 (0 미만이면 0)."""
         return max(0, self._cap(site) - self.requests_this_hour(site))
+
+    # --- 재확인(같은 구간 안 다시 받기) 횟수: 사이트 이름과 겹치지 않는 키로 같은 파일에 둔다 ---
+    def polls_this_hour(self) -> int:
+        rec = self._load().get(POLLS_KEY)
+        if not isinstance(rec, dict) or rec.get("hour") != self._hour_key():
+            return 0
+        count = rec.get("count")
+        return count if isinstance(count, int) else 0
+
+    def count_poll(self) -> None:
+        state = self._load()
+        state[POLLS_KEY] = {"hour": self._hour_key(), "count": self.polls_this_hour() + 1}
+        self._save(state)
 
     def _count(self, site):
         state = self._load()
