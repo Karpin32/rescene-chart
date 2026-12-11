@@ -626,6 +626,67 @@ class CollectTest(unittest.TestCase):
         self.run_at(18, 30, day=11)
         self.assertEqual(saved, [(False, 20), (False, 40), (True, 45)])
 
+    # ---- 차단 뒤 축소 모드 ----
+    def _block_on_report(self, n):
+        """리포트 n번째 요청부터 403."""
+        calls = {"n": 0}
+
+        class St(dict):
+            def get(s, k, default=None):
+                if k != "report":
+                    return 200
+                calls["n"] += 1
+                return 403 if calls["n"] >= n else 200
+        self.net.status = St()
+
+    def _mode(self, h, m, day=11):
+        from collector.collect import _Run
+        slot = datetime(2026, 12, day, h, m, tzinfo=KST)
+        run = _Run(slot, self.client, self.store, self.status, self.alerts, self.songs)
+        return run._predict_mode(slot)
+
+    def test_block_mid_batch_saves_partial_and_reduces(self):
+        self.predict_setup(10)
+        self._block_on_report(3)
+        self.run_at(18, 30, day=11)
+        self.assertEqual(len(self.report_urls()), 3)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertFalse(doc["complete"])
+        self.assertEqual(len(doc["rows"]), 2)
+        st = self.read("predict_state.json")
+        self.assertEqual(len(st["blocked_at"]), 1)
+        self.assertEqual(self._mode(19, 0), "reduced")
+
+    def test_no_block_leaves_no_state(self):
+        self.predict_setup(3)
+        self.run_at(18, 30, day=11)
+        self.assertFalse(self.exists("predict_state.json"))
+
+    def test_mode_reduced_window(self):
+        b = datetime(2026, 12, 11, 10, 0, tzinfo=KST)
+        self.store.write_json("predict_state.json", {"blocked_at": [b.isoformat(timespec="minutes")],
+                                                     "reduced_until": None})
+        self.assertEqual(self._mode(11, 30), "reduced")  # +90분
+        self.assertEqual(self._mode(12, 1), "full")      # +121분
+
+    def test_second_block_same_day_reduced_until_midnight(self):
+        self.store.write_json("predict_state.json", {"blocked_at": ["2026-12-11T10:00+09:00",
+                                                                    "2026-12-11T13:00+09:00"],
+                                                     "reduced_until": None})
+        self.assertEqual(self._mode(23, 50), "reduced")
+        self.assertEqual(self._mode(0, 30, day=12), "full")
+
+    def test_reduced_mode_limits_to_30(self):
+        self.predict_setup(50)
+        self.store.write_json("predict_state.json", {"blocked_at": ["2026-12-11T18:00+09:00"],
+                                                     "reduced_until": None})
+        self.run_at(18, 30, day=11)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertEqual(doc["mode"], "reduced")
+        self.assertEqual(len(self.report_urls()), 30 + 0)
+        self.assertTrue(doc["complete"])
+        self.assertEqual(max(r["rank"] for r in doc["rows"]), 30)
+
     def test_reports_at_20_unchanged(self):
         self.predict_setup(5, hour="18:20")
         self.run_at(18, 20, day=11)  # :20은 기존 동작

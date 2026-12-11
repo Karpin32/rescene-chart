@@ -52,7 +52,9 @@ MAX_POLLS_PER_HOUR = 35
 PREDICT_MINUTES = (30, 40, 50)
 PREDICT_LIMIT_FULL = 100
 PREDICT_LIMIT_REDUCED = 30
-PREDICT_BUDGET_SECONDS = 200  # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
+PREDICT_STATE = "predict_state.json"
+PREDICT_REDUCED_MINUTES = 120  # 차단 뒤 쉬는 시간 60분 + 60분
+PREDICT_BUDGET_SECONDS = 200 # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
 PREDICT_RESERVE = 20          # 멜론 남은 한도가 이 값 미만이면 멈춘다
 PREDICT_SAVE_EVERY = 20       # 행이 이만큼 늘 때마다 중간 저장
 
@@ -351,15 +353,47 @@ class _Run:
                 or self.client.remaining("melon") < PREDICT_RESERVE
                 or not self.status.can_request("melon"))
 
+    def _predict_mode(self, now: datetime) -> str:
+        """오늘(KST) 배치 중 차단이 2회 이상이면 오늘 끝까지, 1회면 차단 시각 + 쉬는 시간 60분 + 60분까지 reduced."""
+        state = self.store.read_json(PREDICT_STATE, {})
+        today = now.astimezone(KST).date()
+        blocked = []
+        for s in state.get("blocked_at") or []:
+            try:
+                b = _kst(s)
+            except (ValueError, TypeError):
+                continue
+            if b.astimezone(KST).date() == today:
+                blocked.append(b)
+        if len(blocked) >= 2:
+            return "reduced"
+        if blocked and now < blocked[0] + timedelta(minutes=PREDICT_REDUCED_MINUTES):
+            return "reduced"
+        return "full"
+
+    def _record_predict_block(self) -> None:
+        """100곡 배치 중 차단 시각을 기록한다. 이틀 넘은 기록은 정리한다. 기록 실패가 수집을 막지 않게 한다."""
+        try:
+            now = self.client.clock()
+            state = self.store.read_json(PREDICT_STATE, {})
+            keep = [s for s in state.get("blocked_at") or []
+                    if _kst(s).astimezone(KST).date() >= now.astimezone(KST).date() - timedelta(days=1)]
+            keep.append(fmt(now))
+            self.store.write_json(PREDICT_STATE, {"blocked_at": keep, "reduced_until": state.get("reduced_until")})
+        except Exception:
+            pass
+
     def _predict_batch(self, snaps: dict, top100: dict, rows: list) -> None:
-        """TOP100 곡 전부의 리포트를 받아 예측·감상자 수를 predict/ 파일에 저장한다 (모드는 항상 full)."""
-        targets = select_predict_targets(self.songs, snaps, limit=PREDICT_LIMIT_FULL)
+        """TOP100 곡의 리포트를 받아 예측·감상자 수를 predict/ 파일에 저장한다. 차단 뒤에는 30곡으로 줄인다."""
+        mode = self._predict_mode(self.slot)
+        limit = PREDICT_LIMIT_FULL if mode == "full" else PREDICT_LIMIT_REDUCED
+        targets = select_predict_targets(self.songs, snaps, limit=limit)
         prows, state = [], {"recent": None}
         start = self.client.requests_this_hour("melon")
 
         def save(complete: bool) -> None:
             self.store.save_predict(self.slot, {
-                "slot": fmt(self.slot), "recent_time": state["recent"], "mode": "full",
+                "slot": fmt(self.slot), "recent_time": state["recent"], "mode": mode,
                 "complete": complete, "requested": max(0, self.client.requests_this_hour("melon") - start),
                 "rows": list(prows)})
 
@@ -370,8 +404,12 @@ class _Run:
                 break
 
             def fn(t=t, i=i):
-                data = self._poll_report(t) if i == 0 else None
-                r = self._report_one(t, top100, rows, data, prows)
+                try:
+                    data = self._poll_report(t) if i == 0 else None
+                    r = self._report_one(t, top100, rows, data, prows)
+                except BlockedError:
+                    self._record_predict_block()
+                    raise
                 if state["recent"] is None:
                     state["recent"] = r["recent_time"]
             ok = self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
