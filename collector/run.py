@@ -21,7 +21,7 @@ LOCK_NAME = ".lock"
 LOCK_MAX_AGE = timedelta(hours=2)
 LOOP_DELAY = timedelta(seconds=3)
 SLOT = timedelta(minutes=5)
-SLOT_WATCHDOG_SECONDS = 280  # 구간 하나가 이보다 오래 걸리면 모든 스레드의 위치를 로그에 남긴다(멈춘 곳 진단용)
+SLOT_WATCHDOG_SECONDS = 330  # 정각 구간은 이용자수를 4분 50초까지 확인하므로 그보다 길게. 구간 하나가 이보다 오래 걸리면 모든 스레드의 위치를 로그에 남긴다(멈춘 곳 진단용)
 AFTER_TIMEOUT_SECONDS = 180  # --after-slot 명령(커밋·푸시) 최대 실행 시간
 # 멜론이 응답 없이 막히면(2026-12-12 02~07시: 실행 서버 주소가 막힌 것으로 보임) 실행을 일찍 끝내
 # 다음 실행이 새 서버에서 시작되게 한다. 워크플로는 60분 넘게 돈 실행만 다음 실행을 부르므로 61분 뒤부터.

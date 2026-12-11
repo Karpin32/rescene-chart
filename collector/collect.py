@@ -51,7 +51,13 @@ GRAPH_POLLS_PER_HOUR = 6  # 이용자수 그래프 재확인 시간당 상한(ht
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
 # 재확인(정각·리포트·이용자수 그래프 합계) 시간당 총량 상한. 설계 최대 94회 + 35 (멜론 상한 450 계산은 http.py 주석).
 # 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
-MAX_POLLS_PER_HOUR = 35
+MAX_POLLS_PER_HOUR = 39  # 35 + 정각 구간 이용자수 미리 확인 4회
+# 정각 구간(:00)에서 이용자수 그래프를 :05 구간보다 먼저 확인한다 (2026-12-12 결정: 4분부터 15초 간격).
+# 멜론은 정각 뒤 약 3분 50초~5분 20초에 갱신한다(디시 첫 글 기준). :05 구간이 늦지 않게 4분 50초까지만.
+USERS_EARLY_FROM = timedelta(minutes=4)
+USERS_EARLY_UNTIL = timedelta(minutes=4, seconds=50)
+USERS_EARLY_GAP = 15
+USERS_EARLY_MAX = 4
 # 30·40·50분 구간의 TOP100 100곡 리포트 배치
 PREDICT_MINUTES = (30, 40, 50)
 PREDICT_LIMIT_FULL = 100
@@ -289,6 +295,40 @@ class _Run:
             return
         self.attempt("melon_chart_graph", "melon", lambda: self._chart_graph_run(hour),
                      job_key="melon_chart_graph")
+
+    def users_early(self) -> bool:
+        """정각 구간에서 4분부터 15초 간격으로 이용자수 그래프를 확인한다. 새 값을 저장했으면 True.
+
+        통계까지 찬 새 값만 저장한다(아니면 :05 구간이 이어서 받는다). 재확인 총량(_can_poll)을 지킨다."""
+        hour = self.slot.replace(minute=0, second=0, microsecond=0)
+        if self.store.has_chart_graph(hour):
+            return False
+        at = hour + USERS_EARLY_FROM
+        for _ in range(USERS_EARLY_MAX):
+            now = self.client.clock()
+            if now < at:
+                self.client.sleep((at - now).total_seconds())
+            if self.client.clock() > hour + USERS_EARLY_UNTIL or not self._can_poll() \
+                    or not self.status.can_request("melon"):
+                return False
+            self.client.count_poll()
+            got = {}
+
+            def fetch():
+                got["g"] = melon.parse_chart_graph(self.client.get_json(melon.CHART_GRAPH))
+            if not self.attempt("melon_chart_graph:early", "melon", fetch, job_key="melon_chart_graph"):
+                return False
+            g = got["g"]
+            fresh = _kst(g["rank_time"]).replace(minute=0) == hour and melon.chart_graph_complete(g)
+            self._seen("melon_chart_graph", hour, fresh)
+            if fresh:
+                self.status.ok("melon")
+                self.status.ok("melon_chart_graph")
+                self.store.save_chart_graph(g)
+                self.res["done"].append("melon_chart_graph")
+                return True
+            at = self.client.clock() + timedelta(seconds=USERS_EARLY_GAP)
+        return False
 
     def _chart_graph_run(self, hour: datetime) -> None:
         """이번 정각 값이 올 때까지 같은 구간 안에서 다시 받는다(:05 이상). 새벽에도 값이 바뀌므로 새벽 예외는 없다.
@@ -560,6 +600,19 @@ class _Run:
         return r
 
 
+def _write_outputs(run, slot, store, status, songs) -> None:
+    try:
+        store.write_latest(build_latest(slot, store, status, songs, run.fresh))
+    except Exception:  # latest.json 실패가 알림·정리를 막지 않게
+        run.res["failed"].append("latest")
+    try:
+        for x in live.write_live(slot, store, songs):
+            if x.startswith("failed:"):
+                run.res["failed"].append("live:" + x[7:])
+    except Exception:  # live 파일 실패가 알림·정리를 막지 않게
+        run.res["failed"].append("live")
+
+
 def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=None) -> dict:
     """5분 구간 하나 실행. env는 스포티파이 비밀값 주입용(기본 os.environ).
     checkpoint는 예측 배치 중간에 먼저 올릴 때 부르는 함수(없으면 구간 끝에만 올라간다).
@@ -579,16 +632,15 @@ def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=No
         run.attempt("top_five", "melon", run.top_five, job_key="melon_top_five")
     if "daily_check" in jobs:
         run_daily(run)
-    try:
-        store.write_latest(build_latest(slot, store, status, songs, run.fresh))
-    except Exception:  # latest.json 실패가 알림·정리를 막지 않게
-        run.res["failed"].append("latest")
-    try:
-        for x in live.write_live(slot, store, songs):
-            if x.startswith("failed:"):
-                run.res["failed"].append("live:" + x[7:])
-    except Exception:  # live 파일 실패가 알림·정리를 막지 않게
-        run.res["failed"].append("live")
+    _write_outputs(run, slot, store, status, songs)
+    # 정각 구간: 정각 차트를 먼저 올린 뒤, 이용자수를 :05 구간보다 먼저 확인한다(구간 안에서 4분부터)
+    if "hourly" in jobs and slot.minute == 0 and checkpoint and not store.has_chart_graph(slot):
+        try:
+            checkpoint()
+        except Exception:
+            run.res["failed"].append("hourly:early_push")
+        if run.users_early():
+            _write_outputs(run, slot, store, status, songs)
     alerts.sync(status.alerts_needed())
     if slot.hour == 4 and slot.minute == 0:
         store.prune(slot.date())

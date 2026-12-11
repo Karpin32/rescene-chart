@@ -961,6 +961,42 @@ class CollectTest(unittest.TestCase):
         self.assertIn("melon_chart_graph:early", res["skipped"])
         self.assertNotIn("melon_chart_graph:pending", res["skipped"])
 
+    def _run_00_with_push(self):
+        pushed = []
+        slot = datetime(2026, 12, 11, 18, 0, tzinfo=KST)
+        self.clock.t = slot
+        res = run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs,
+                       checkpoint=lambda: pushed.append(self.exists("users/2026-12-11/18.json")))
+        return res, pushed
+
+    def test_users_checked_early_from_4_minutes_every_15s(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00"), cg_body("18:00")]
+        res, pushed = self._run_00_with_push()
+        self.assertEqual(pushed, [False])  # 정각 차트를 먼저 올린 뒤(이용자수 전) 기다린다
+        self.assertEqual(self.net.calls.count("chart_graph"), 2)
+        self.assertIn(240.0, self.sleeps)  # 정각 + 4분까지
+        self.assertIn(15.0, self.sleeps)   # 15초 간격
+        self.assertTrue(self.exists("users/2026-12-11/18.json"))
+        self.assertIn("melon_chart_graph", res["done"])
+        self.assertIsNotNone(self.read("live/users.json"))
+
+    def test_users_early_gives_up_after_4_checks(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00")]
+        res, _ = self._run_00_with_push()
+        self.assertEqual(self.net.calls.count("chart_graph"), 4)
+        self.assertFalse(self.exists("users/2026-12-11/18.json"))
+        self.assertNotIn("melon_chart_graph", res["done"])
+        self.assertNotIn("melon_chart_graph", res["failed"])
+
+    def test_users_early_respects_poll_cap(self):
+        self.graph_slot_bodies()
+        self.set_polls(MAX_POLLS_PER_HOUR, hour="2026-12-11T18")
+        res, pushed = self._run_00_with_push()
+        self.assertEqual(self.net.calls.count("chart_graph"), 0)
+        self.assertEqual(pushed, [False])
+
     def test_chart_graph_pending_at_05_when_not_updated(self):
         self.graph_slot_bodies()
         self.net.bodies.q["chart_graph"] = [cg_body("17:00")]

@@ -241,11 +241,12 @@ class HangGuardTest(unittest.TestCase):
                 mock.patch.object(runmod.faulthandler, "cancel_dump_traceback_later") as cancel:
             def sleep(s):
                 now[0] = now[0] + timedelta(seconds=s)
-            runmod.loop(11, "unused", True, lambda: now[0], sleep)
+            with tempfile.TemporaryDirectory() as tmp:  # 실행 기록 파일이 작업 폴더에 생기지 않게
+                runmod.loop(11, tmp, True, lambda: now[0], sleep)
         self.assertEqual(arm.call_count, 2)
         self.assertEqual(cancel.call_count, 2)
         arm.assert_called_with(runmod.SLOT_WATCHDOG_SECONDS, exit=False)
-        self.assertEqual(runmod.SLOT_WATCHDOG_SECONDS, 280)  # 예측 배치 예산(200초) + 여유
+        self.assertEqual(runmod.SLOT_WATCHDOG_SECONDS, 330)  # 정각 구간 이용자수 확인(4분 50초) + 여유
 
 
 if __name__ == "__main__":
