@@ -12,6 +12,10 @@ REALTIME = ("https://m.app.melon.com/chart/hourly/hourlyChartList.json?cpId=AS40
 HOT100_D100 = "https://m2.melon.com/m6/chart/hot100/list.json?chartType=D100&cpId=IS40&cpKey=17LNM9&appVer=6.22.1"
 HOUR_GRAPH = "https://m2.melon.com/m6/chart/hour/graph.json?v=4.0&cpId=IS40&cpKey=17LNM9"
 DAILY_URL = "https://m2.melon.com/m5/chart/top/daily/songChartList.json?cpId=IS40&cpKey=17LNM9&appVer=6.22.1"
+# 아래 두 주소 키: bunniesnu/melon-api(MIT), 주소 확인: 2026-12-11
+CHART_GRAPH = ("https://m2.melon.com/chart/hourly/hourlyChartGraph.json"
+               "?appVer=5.0.4&cpId=IS40&cpKey=17LNM9&resolution=2&v=4.0")
+TOP_FIVE = "https://m.app.melon.com/chart/hourly/fiveChartGraph.json?cpId=AS40&cpKey=14LNM3&v=4.0"
 
 
 def five_graph_url(minute: int) -> str:
@@ -239,3 +243,37 @@ def parse_report(data: dict, day: str | None = None) -> dict:
             "yesterday_daily_rank": _int_or_none(re.sub(r"\D", "", str(yc["TITLE"].get("VALUE") or ""))),
             "first_no1_date": first if first and re.fullmatch(r"\d{4}\.\d{2}\.\d{2}", first) else None,
             "no1_count": int(m.group()) if m else None}
+
+
+# ---------- 실시간 차트 그래프(이용자수) / TOP100 5분 그래프 ----------
+@wrap_errors
+def parse_chart_graph(data: dict) -> dict:
+    """곡 이름은 응답이 깨져 오므로 저장하지 않는다."""
+    resp = _response(data)
+    songs = []
+    for g in _nonempty_list(resp.get("GRAPHDATALIST"), "GRAPHDATALIST"):
+        info = g["GRAPHCHARTINFO"]
+        st = g.get("CHARTSTATIC") or {}
+        songs.append({
+            "rank": int(info["CURRANK"]), "song_id": str(g["SONGID"]),
+            "users": _int_or_none(st.get("SUMMCNT")),
+            "female": _float_or_none(st.get("FEMALERT")),
+            "male": _float_or_none(st.get("MALERT")),
+            "ages": {a: _float_or_none(st.get(f"AGE{a}RT")) for a in ("10", "20", "30", "40", "50", "60")},
+            "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]],
+            "album_img": info.get("ALBUMIMG") or None})
+    return {"chart": "melon_chart_graph", "rank_time": _rank_time(resp),
+            "x_labels": [x.strip() for x in str(resp["XCATE"]).split(",")],
+            "songs": songs}
+
+
+@wrap_errors
+def parse_top_five(data: dict) -> dict:
+    """GRAPHRANK는 0부터 센다. 기준 시각은 응답에 없어 호출 측이 정한다."""
+    resp = _response(data)
+    songs = []
+    for g in _nonempty_list(resp.get("GRAPHDATALIST"), "GRAPHDATALIST"):
+        songs.append({"rank": int(g["GRAPHRANK"]) + 1, "song_id": str(g["SONGID"]),
+                      "score": float(g["LSTGRPCURSCORE"]),
+                      "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]]})
+    return {"chart": "melon_top_five", "songs": songs}

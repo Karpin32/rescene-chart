@@ -7,6 +7,7 @@ from collector.sources.melon import (
     parse_five_graph, parse_hour_graph, parse_report, parse_song_list,
     parse_top100_html, five_graph_url, report_url, TOP100_HTML, REALTIME,
     HOT100_D100, HOUR_GRAPH)
+from collector.sources import melon
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -199,3 +200,39 @@ class MelonParseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChartGraphTest(unittest.TestCase):
+    def test_chart_graph_users_and_ratios(self):
+        g = melon.parse_chart_graph(read_json("melon_chart_graph.json"))
+        self.assertEqual(g["rank_time"], "2026-12-11T18:00+09:00")
+        self.assertEqual([s["rank"] for s in g["songs"]], [1, 2, 3])
+        self.assertEqual([s["users"] for s in g["songs"]], [265964, 201487, 186768])
+        self.assertEqual(g["songs"][0]["song_id"], "602290711")
+        self.assertEqual(g["songs"][0]["female"], 50.6)
+        self.assertEqual(g["songs"][0]["ages"]["30"], 34.0)
+        self.assertNotIn("title", g["songs"][0])  # 깨진 이름은 저장하지 않는다
+        self.assertNotIn("\ufffd", json.dumps(g, ensure_ascii=False))
+
+    def test_chart_graph_missing_static_is_none(self):
+        d = read_json("melon_chart_graph.json")
+        d["response"]["GRAPHDATALIST"][1]["CHARTSTATIC"] = None
+        g = melon.parse_chart_graph(d)
+        self.assertIsNone(g["songs"][1]["users"])
+        self.assertIsNone(g["songs"][1]["female"])
+
+    def test_empty_list_is_parse_error(self):
+        d = read_json("melon_chart_graph.json")
+        d["response"]["GRAPHDATALIST"] = []
+        with self.assertRaises(ParseError):
+            melon.parse_chart_graph(d)
+
+
+class TopFiveTest(unittest.TestCase):
+    def test_top_five_ranks_from_zero_based(self):
+        f = melon.parse_top_five(read_json("melon_top_five.json"))
+        self.assertEqual(f["songs"][0]["rank"], 1)
+        self.assertEqual(f["songs"][0]["song_id"], "602290711")
+        self.assertEqual(f["songs"][0]["score"], 4.08501)
+        self.assertEqual(len(f["songs"][0]["points"]), 10)
+        self.assertNotIn("\ufffd", json.dumps(f, ensure_ascii=False))
