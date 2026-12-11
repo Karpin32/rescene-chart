@@ -17,16 +17,17 @@ export function createStore({ base, pollMs }) {
     return { value: await r.json() };
   }
 
-  async function load(path) {
-    if (cache.has(path)) return cache.get(path);
+  // opts.refresh: 캐시를 무시하고 다시 받는다. 404(null)는 캐시하지 않아 다음 호출에서 다시 시도한다.
+  async function load(path, opts = {}) {
+    if (!opts.refresh && cache.has(path)) return cache.get(path);
     try {
       const r = await fetchJson(path);
-      const v = r.missing ? null : r.value;
-      cache.set(path, v);
-      return v;
+      if (r.missing) return null;
+      cache.set(path, r.value);
+      return r.value;
     } catch (e) {
       console.warn("데이터 받기 실패", path, e);
-      return null;
+      return cache.has(path) ? cache.get(path) : null;
     }
   }
 

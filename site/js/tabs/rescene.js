@@ -184,14 +184,22 @@ export function update(store) {
   ctx.store = store;
   paintEntry();
   paintTable();
+  // 갱신 시각의 "시"가 바뀌면 기록과 리포트를 다시 받는다.
+  const latestDoc = store.get("latest.json");
+  const hour = latestDoc && typeof latestDoc.updated_at === "string" ? latestDoc.updated_at.slice(0, 13) : null;
+  const hourChanged = hour !== null && hour !== ctx.hour;
+  if (hour !== null) ctx.hour = hour;
   if (ctx.key) {
     const latest = store.get("latest.json");
     const known = latest && latest.songs && latest.songs[ctx.key];
     if (known && ctx.titleEl) ctx.titleEl.textContent = known.title || ctx.key;
     if (ctx.unknownEl) ctx.unknownEl.hidden = !!known || !latest;
-    paintLive();
-    paintGraph();
-    paintPeaks();
+    paintLive(hourChanged);
+    if (hourChanged) loadRecords(ctx.key, true);
+    else {
+      paintGraph();
+      paintPeaks();
+    }
   }
 }
 
@@ -218,10 +226,13 @@ export function open(key) {
   const latest = c.store.get("latest.json");
   const known = latest && latest.songs && latest.songs[key];
   const title = known ? known.title || key : key;
+  const lt = c.store.get("latest.json");
+  c.hour = lt && typeof lt.updated_at === "string" ? lt.updated_at.slice(0, 13) : null;
+  c.reportDone = null;
   c.det = { records: null, chart: null, days: 1, chartObj: null, graphSrc: null };
   buildPanel(title, !!known);
-  paintLive();
-  loadRecords(key);
+  paintLive(true);
+  loadRecords(key, true);
 }
 
 function buildPanel(title, known) {
@@ -278,12 +289,12 @@ function months(now, days) {
   return from === cur ? [cur] : [from, cur];
 }
 
-async function loadRecords(key) {
+async function loadRecords(key, refresh = false) {
   const c = ctx;
   const my = c.seq;
   const now = new Date();
   const list = months(now, c.det.days);
-  const docs = await Promise.all(list.map((ym) => c.store.load(songPath(key, ym))));
+  const docs = await Promise.all(list.map((ym) => c.store.load(songPath(key, ym), { refresh })));
   if (ctx !== c || my !== c.seq) return;
   c.det.records = docs.flatMap((d) => (Array.isArray(d) ? d : []));
   c.det.loaded = true;
@@ -303,7 +314,7 @@ function fmtTime(iso) {
   return m ? `${m[1]}.${m[2]} ${m[3]}:${m[4]}` : "";
 }
 
-function paintLive() {
+function paintLive(refresh = false) {
   const c = ctx;
   if (!c || !c.live) return;
   const key = c.key;
@@ -322,15 +333,21 @@ function paintLive() {
     big.append(el("span", "big-num", entry.listeners == null ? "-" : num(entry.listeners)), el("span", "big-unit", entry.listeners == null ? "" : "명"));
     if (top.listeners_time) big.append(el("span", "basis", basis(top.listeners_time, "listen")));
     s1.append(el("div", "rank-line", `멜론 TOP100 ${entry.rank}위`), big);
-    const g = neighborGap(top, entry.song_id);
-    const ul = el("ul", "gap-lines");
-    const line = (pos, v) => {
-      const li = el("li");
-      li.textContent = v ? `${pos} 곡(${v.title})과 ${num(v.gap)}명 차이` : `${pos} 곡과의 차이 없음`;
-      return li;
-    };
-    ul.append(line("위", g.above), line("아래", g.below));
-    s1.append(ul);
+    if (entry.listeners != null) {
+      const g = neighborGap(top, entry.song_id);
+      const sorted = [...top.entries].sort((a, b) => a.rank - b.rank);
+      const i = sorted.findIndex((e) => e.song_id === entry.song_id);
+      const ul = el("ul", "gap-lines");
+      const line = (pos, v, nb) => {
+        const li = el("li");
+        if (!nb) li.textContent = pos === "위" ? "1위라 위 곡 없음" : "마지막 순위라 아래 곡 없음";
+        else if (!v) li.textContent = `${pos} 곡(${nb.title || ""}): 감상자 정보 없음`;
+        else li.textContent = `${pos} 곡(${v.title})과 ${num(v.gap)}명 차이`;
+        return li;
+      };
+      ul.append(line("위", g.above, sorted[i - 1]), line("아래", g.below, sorted[i + 1]));
+      s1.append(ul);
+    }
   }
 
   const s2 = el("section", "detail-sec");
@@ -349,25 +366,26 @@ function paintLive() {
   }
   c.live.append(s1, s2);
 
-  paintReport(entry);
+  paintReport(entry, top, refresh);
 }
 
-async function paintReport(entry) {
+async function paintReport(entry, top, refresh) {
   const c = ctx;
   const my = c.seq;
   c.report.replaceChildren(el("h3", null, "리포트"));
   if (!entry) {
-    c.report.append(el("p", "placeholder", "멜론 TOP100 밖이라 리포트가 없습니다"));
+    c.report.append(el("p", "placeholder", top ? "멜론 TOP100 밖이라 리포트가 없습니다" : "아직 받은 데이터가 없습니다"));
     return;
   }
-  if (c.reportKey === entry.song_id + ":" + my && c.reportDone) { fillReport(c.reportDone); return; }
-  c.report.append(el("p", "placeholder", "불러오는 중"));
+  if (!refresh && c.reportKey === entry.song_id + ":" + my && c.reportDone) { fillReport(c.reportDone); return; }
+  if (!c.reportDone) c.report.append(el("p", "placeholder", "불러오는 중"));
+  else fillReport(c.reportDone);
   const now = new Date();
   const d = (t) => `${t.y}-${two(t.mo)}-${two(t.d)}`;
   const today = d(kstParts(now));
   const yday = d(kstParts(new Date(now.getTime() - 24 * HOUR)));
-  let doc = await c.store.load(`reports/${entry.song_id}/${today}.json`);
-  if (!Array.isArray(doc) || !doc.length) doc = await c.store.load(`reports/${entry.song_id}/${yday}.json`);
+  let doc = await c.store.load(`reports/${entry.song_id}/${today}.json`, { refresh: true });
+  if (!Array.isArray(doc) || !doc.length) doc = await c.store.load(`reports/${entry.song_id}/${yday}.json`, { refresh: true });
   if (ctx !== c || my !== c.seq) return;
   const last = Array.isArray(doc) && doc.length ? doc[doc.length - 1] : null;
   c.reportKey = entry.song_id + ":" + my;
@@ -438,7 +456,8 @@ function paintGraph() {
     return;
   }
   const theme = document.documentElement.dataset.theme;
-  const sig = [det.chart, det.days, det.records, theme].join("|") + det.records.length;
+  const lastRec = det.records.length ? det.records[det.records.length - 1].time : "";
+  const sig = [det.chart, det.days, theme, det.records.length, lastRec].join("|");
   if (det.graphSrc === sig) return;
   det.graphSrc = sig;
   if (det.chartObj) { det.chartObj.destroy(); det.chartObj = null; }

@@ -67,7 +67,12 @@ export function lineChart(el, opts) {
   const width = el.clientWidth || 600;
   const u = new globalThis.uPlot({ width, height: 220, ...rest }, data, el);
   if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(() => u.setSize({ width: el.clientWidth || width, height: u.height })).observe(el);
+    if (el._ro) el._ro.disconnect(); // 같은 요소에 다시 그리면 이전 관찰을 끊는다
+    const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth || width, height: u.height }));
+    ro.observe(el);
+    el._ro = ro;
+    const destroy = u.destroy.bind(u);
+    u.destroy = () => { ro.disconnect(); if (el._ro === ro) el._ro = null; destroy(); };
   }
   return u;
 }
