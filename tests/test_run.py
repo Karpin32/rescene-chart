@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -85,6 +86,40 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(ft.sleeps[0], 123)
         self.assertEqual(slots, [kst(22, 5)])  # 다음 구간 22:10:03은 종료 시각(22:07) 뒤라 실행하지 않는다
+
+    def _melon_status(self, **rec):
+        base = {"last_success": None, "last_failure": None, "failing_since": None,
+                "consecutive_failures": 5, "blocked_until": None, "last_error": "FetchError"}
+        base.update(rec)
+        with open(os.path.join(self.root, "status.json"), "w", encoding="utf-8") as f:
+            json.dump({"melon": base}, f)
+
+    def test_melon_stuck_rules(self):
+        now = kst(23, 0)
+        self._melon_status(failing_since=run.fmt(kst(22, 40)), last_success=run.fmt(kst(22, 30)))
+        self.assertTrue(run.melon_stuck(self.root, now))
+        self.assertFalse(run.melon_stuck(self.root, kst(22, 50)))  # 아직 10분
+        self._melon_status(failing_since=run.fmt(kst(22, 40)), last_error="BlockedError: 403")
+        self.assertFalse(run.melon_stuck(self.root, now))  # 차단은 따로 처리
+        self._melon_status(failing_since=None, consecutive_failures=0, last_error=None)
+        self.assertFalse(run.melon_stuck(self.root, now))
+        os.remove(os.path.join(self.root, "status.json"))
+        self.assertFalse(run.melon_stuck(self.root, now))
+
+    def test_loop_ends_early_when_melon_stuck_after_61_minutes(self):
+        ft = FakeTime(kst(22, 3))
+        slots = []
+        orig, run.run_slot = run.run_slot, lambda slot, *a, **k: (slots.append(slot), {"done": [], "skipped": [], "failed": []})[1]
+        self.addCleanup(setattr, run, "run_slot", orig)
+        orig_build = run.build
+        self.addCleanup(setattr, run, "build", orig_build)
+        run.build = lambda *a, **k: (None, None, None, None)
+        self._melon_status(failing_since=run.fmt(kst(21, 0)))
+        code, out = self.main(["--loop", "--minutes", "300", "--data", self.root], clock=ft.clock, sleep=ft.sleep)
+        self.assertEqual(code, 0)
+        # 22:03 시작 → 61분이 지난 첫 구간(23:05) 뒤에 끝낸다
+        self.assertEqual(slots[-1], kst(23, 5))
+        self.assertIn("새 서버", out)
 
     def test_loop_continues_after_slot_error(self):
         ft = FakeTime(kst(22, 3))

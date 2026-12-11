@@ -1,5 +1,6 @@
 """명령줄 실행: 한 구간 실행 / 연속 루프 / 오프라인 확인."""
 import argparse
+import json
 import faulthandler
 import os
 import subprocess
@@ -21,6 +22,10 @@ LOOP_DELAY = timedelta(seconds=3)
 SLOT = timedelta(minutes=5)
 SLOT_WATCHDOG_SECONDS = 280  # 구간 하나가 이보다 오래 걸리면 모든 스레드의 위치를 로그에 남긴다(멈춘 곳 진단용)
 AFTER_TIMEOUT_SECONDS = 180  # --after-slot 명령(커밋·푸시) 최대 실행 시간
+# 멜론이 응답 없이 막히면(2026-12-12 02~07시: 실행 서버 주소가 막힌 것으로 보임) 실행을 일찍 끝내
+# 다음 실행이 새 서버에서 시작되게 한다. 워크플로는 60분 넘게 돈 실행만 다음 실행을 부르므로 61분 뒤부터.
+MELON_STUCK = timedelta(minutes=15)
+MIN_RUN_BEFORE_RESTART = timedelta(minutes=61)
 DEFAULT_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
@@ -121,8 +126,28 @@ def run_after(cmd, runner) -> None:
         print(f"--after-slot 명령 오류: {type(e).__name__}: {e}", flush=True)
 
 
+def melon_stuck(data, now) -> bool:
+    """멜론이 MELON_STUCK 넘게 연결 오류(FetchError)로만 실패 중인지. 403·429 차단은 쉬는 시간 규칙이 따로 있어 제외."""
+    try:
+        with open(os.path.join(data, "status.json"), encoding="utf-8") as f:
+            rec = json.load(f).get("melon") or {}
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not str(rec.get("last_error") or "").startswith("FetchError") or rec.get("blocked_until"):
+        return False
+    try:
+        since = datetime.fromisoformat(rec["failing_since"])
+        last_ok = datetime.fromisoformat(rec["last_success"]) if rec.get("last_success") else None
+    except (KeyError, TypeError, ValueError):
+        return False
+    if last_ok is not None and last_ok >= since:
+        return False
+    return now - since >= MELON_STUCK
+
+
 def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=subprocess.run) -> None:
-    end = clock() + timedelta(minutes=minutes)
+    started = clock()
+    end = started + timedelta(minutes=minutes)
     while True:
         now = clock()
         slot = floor_slot(now) + SLOT
@@ -141,6 +166,11 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
         finally:
             faulthandler.cancel_dump_traceback_later()
         run_after(after, runner)
+        now = clock()
+        if not offline and now - started >= MIN_RUN_BEFORE_RESTART and melon_stuck(data, now):
+            print(f"[{fmt(slot)}] 멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답하지 않아 실행을 끝냅니다 "
+                  "(다음 실행이 새 서버에서 시작)", flush=True)
+            break
 
 
 def main(argv=None, clock=now_kst, sleep=time.sleep, runner=subprocess.run) -> int:
