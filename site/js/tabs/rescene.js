@@ -210,7 +210,7 @@ export function mount(el0, store, param) {
   el0.append(h1, layout, backdrop);
 
   ctx = { store, entryBox, tableBox, layout, panel, backdrop, key: null, det: null, seq: 0,
-    five: { basis: fiveBasis, graph: fiveGraph, table: fiveTable, chart: null, at: null, data: null, seq: 0 } };
+    five: { basis: fiveBasis, help: fiveHelp, graph: fiveGraph, table: fiveTable, chart: null, at: null, data: null, seq: 0, off: null } };
   const c = ctx;
   backdrop.addEventListener("click", () => closeDetail());
   c.tableBox.addEventListener("click", (e) => {
@@ -546,7 +546,10 @@ async function loadFive() {
   const f = c.five;
   const top = c.store.get("live/top100.json");
   const at = top && top.hot100_five && top.hot100_five.rank_time ? top.hot100_five.rank_time : (f.at || "first");
-  if (at === f.at) return;
+  if (at === f.at) {
+    if (f.off !== null && f.off !== fiveOff()) paintFive(); // 01시·07시를 넘으면 접기/펴기
+    return;
+  }
   f.at = at;
   const seq = ++f.seq;
   const docs = await Promise.all(fiveDates(new Date()).map((d) => c.store.load(`five/${d}.json`, { refresh: true })));
@@ -616,24 +619,31 @@ function fiveTip(u, d, colors) {
 const RS_COLORS = ["--accent", "#e0408a", "#f59e0b", "#14b8a6"];
 const fmt5 = (v) => (v == null ? "-" : v.toFixed(5));
 
+// 멜론은 01:00~06:59에 5분 그래프를 주지 않는다.
+const fiveOff = () => { const h = kstParts(new Date()).h; return h >= 1 && h < 7; };
+
 function paintFive() {
   const c = ctx;
   const f = c.five;
   const d = f.data;
   if (f.chart) { f.chart.destroy(); f.chart = null; }
+  f.off = fiveOff();
+  f.help.hidden = f.off;
+  f.graph.classList.toggle("is-off", f.off);
+  if (f.off) {
+    f.basis.textContent = "";
+    f.graph.replaceChildren(el("p", "five-off", "새벽 1시부터 아침 7시까지는 HOT100 5분 차트가 제공되지 않습니다."));
+    f.table.replaceChildren();
+    return;
+  }
   if (!d || !d.rows.length) {
     f.basis.textContent = "";
-    const h = kstParts(new Date()).h;
-    f.graph.replaceChildren(el("p", "placeholder", h >= 1 && h < 7
-      ? "새벽 1시~7시에는 멜론이 5분 그래프를 제공하지 않습니다"
-      : "아직 받은 5분 기록이 없습니다"));
+    f.graph.replaceChildren(el("p", "placeholder", "아직 받은 5분 기록이 없습니다"));
     f.table.replaceChildren();
     return;
   }
   const t = kstParts(new Date(Date.parse(d.time)));
-  const nowH = kstParts(new Date()).h;
-  const off = nowH >= 1 && nowH < 7; // 멜론은 01:00~06:59에 5분 그래프를 주지 않는다
-  f.basis.textContent = `${d.hour}시 · ${two(t.h)}:${two(t.mi)} 기준` + (off ? " · 새벽 1시~7시에는 멜론이 5분 그래프를 제공하지 않아 마지막 기록을 보여 줍니다" : "");
+  f.basis.textContent = `${d.hour}시 · ${two(t.h)}:${two(t.mi)} 기준`;
   // 그래프: 리센느 곡은 굵은 색 선, 나머지는 흐린 회색 선
   let ri = 0;
   const colors = new Map();
