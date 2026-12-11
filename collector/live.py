@@ -2,12 +2,14 @@
 
 build_*·listeners_doc은 dict만 돌려주고, 파일은 record_hits만 쓴다(predict_hits/).
 """
+import hashlib
 import os
 from datetime import datetime, timedelta
 
 from .songs import match_entry
 from .timeutil import KST, fmt
 
+POLL_MS = 5000
 _ZERO = {"hours": 0, "total": 0, "exact": 0, "within1": 0}
 
 
@@ -224,3 +226,112 @@ def record_hits(slot: datetime, store) -> None:
         rows.append({"song_id": sid, "predicted": p, "actual": a})
     items.append({"hour": hour_s, "total": len(rows), "exact": exact, "within1": within1, "rows": rows})
     store.write_json(rel, items)
+
+
+def _users_rel(hour: datetime) -> str:
+    return f"users/{hour:%Y-%m-%d}/{hour:%H}.json"
+
+
+def _realtime_rel(hour: datetime) -> str:
+    return f"charts/melon_realtime/{hour:%Y-%m-%d}/{hour:%H}.json"
+
+
+def _rank_map(store, rel):
+    doc = store.read_json(rel, None)
+    if not isinstance(doc, dict):
+        return None
+    return {str(e["song_id"]): e for e in doc.get("entries", []) if isinstance(e, dict) and "song_id" in e}
+
+
+def _users_by_song(doc):
+    if not isinstance(doc, dict):
+        return {}
+    return {str(s["song_id"]): s.get("users") for s in doc.get("songs", []) if isinstance(s, dict) and "song_id" in s}
+
+
+def build_users(slot: datetime, store):
+    """실시간 1~3위 곡의 이용자수 25시간표. users 파일이 하나도 없으면 None. users_peak.json을 갱신해 쓴다."""
+    h0 = _hour(slot)
+    base = base_hour = None
+    for back in range(48):  # 오늘과 어제 폴더
+        hh = h0 - timedelta(hours=back)
+        doc = store.read_json(_users_rel(hh), None)
+        if isinstance(doc, dict):
+            base, base_hour = doc, hh
+            break
+    if base is None:
+        return None
+    targets = [s for s in base.get("songs", []) if isinstance(s, dict) and s.get("rank") in (1, 2, 3)]
+    times = [base_hour - timedelta(hours=i) for i in range(25)]
+    users_at = [_users_by_song(store.read_json(_users_rel(t), None)) for t in times]
+    real_at = [_rank_map(store, _realtime_rel(t)) for t in times]
+    top_at = [_rank_map(store, _snap_rel(t)) for t in times]
+
+    def rank_of(maps, i, sid):
+        m = maps[i]
+        e = m.get(sid) if m else None
+        return e.get("rank") if e else None
+
+    peaks = store.read_json("users_peak.json", {})
+    if not isinstance(peaks, dict):
+        peaks = {}
+    new_peaks = dict(peaks)
+    songs_out = []
+    for s in sorted(targets, key=lambda x: x["rank"]):
+        sid = str(s["song_id"])
+        title = artist = None
+        for m in real_at:
+            e = m.get(sid) if m else None
+            if e:
+                title, artist = e.get("title"), e.get("artist")
+                break
+        hours = [{"time": fmt(t), "rank": rank_of(real_at, i, sid), "t100": rank_of(top_at, i, sid),
+                  "users": users_at[i].get(sid)} for i, t in enumerate(times)]
+        peak = peaks.get(sid) if isinstance(peaks.get(sid), dict) else None
+        for hr in hours:
+            u = hr["users"]
+            if u is not None and (peak is None or u > peak["users"]):
+                peak = {"users": u, "time": hr["time"]}
+        if peak is not None:
+            new_peaks[sid] = peak
+        songs_out.append({"rank": s["rank"], "song_id": sid, "title": title, "artist": artist,
+                          "album_img": s.get("album_img"), "female": s.get("female"), "male": s.get("male"),
+                          "ages": s.get("ages"), "peak": peak, "hours": hours})
+    if new_peaks != peaks:
+        store.write_json("users_peak.json", new_peaks)
+    yesterday = {s.get("rank"): s.get("users")
+                 for s in (store.read_json(_users_rel(base_hour - timedelta(hours=24)), None) or {}).get("songs", [])
+                 if isinstance(s, dict)}
+    by_rank = [{"rank": s["rank"], "now": s.get("users"), "yesterday": yesterday.get(s["rank"])}
+               for s in sorted(targets, key=lambda x: x["rank"])]
+    return {"updated_at": fmt(slot.astimezone(KST)), "rank_time": base.get("rank_time"),
+            "songs": songs_out, "by_rank": by_rank}
+
+
+def _file_hash(store, rel):
+    try:
+        with open(store._path(rel), "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()[:12]
+    except OSError:
+        return None
+
+
+def write_live(slot: datetime, store, songs) -> list:
+    """live 파일을 쓰고 쓴 경로를 돌려준다. live/version.json은 항상 마지막."""
+    record_hits(slot, store)
+    parts = (("live/top100.json", build_top100(slot, store, songs)),
+             ("live/predict.json", build_predict(slot, store, songs)),
+             ("live/users.json", build_users(slot, store)))
+    paths = []
+    for rel, doc in parts:
+        if doc is not None:
+            store.write_json(rel, doc)
+            paths.append(rel)
+    files = {}
+    for rel in ["latest.json"] + paths:
+        hsh = _file_hash(store, rel)
+        if hsh:
+            files[rel] = hsh
+    store.write_json("live/version.json", {"updated_at": fmt(slot.astimezone(KST)),
+                                           "poll_ms": POLL_MS, "files": files})
+    return paths + ["live/version.json"]

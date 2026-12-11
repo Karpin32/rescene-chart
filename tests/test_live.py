@@ -203,6 +203,105 @@ class LiveTest(unittest.TestCase):
         self.assertIsNone(doc["hits"]["last"])
         self.assertEqual(doc["hits"]["h24"], {"hours": 0, "total": 0, "exact": 0, "within1": 0})
 
+    # ---- users / write_live ----
+    def put_users(self, hour, songs, day=None):
+        d, h = hour
+        self.store.write_json(f"users/{d}/{h:02d}.json", {
+            "rank_time": f"{d}T{h:02d}:00+09:00", "x_labels": [],
+            "songs": [{"rank": r, "song_id": sid, "users": u, "female": 55, "male": 45,
+                       "ages": {"10": 10, "20": 40, "30": 25, "40": 15, "50": 7, "60": 3},
+                       "points": [], "album_img": "http://x/" + sid} for r, sid, u in songs]})
+
+    def put_rank(self, chart, d, h, entries):
+        self.store.write_json(f"charts/{chart}/{d}/{h:02d}.json",
+                              {"chart": chart, "rank_time": f"{d}T{h:02d}:00+09:00", "entries": entries})
+
+    def _users_setup(self):
+        self.put_users(("2026-12-11", 21), [(1, "A", 270100), (2, "B", 5000), (3, "C", 4000)])
+        self.put_users(("2026-12-11", 20), [(1, "A", 269401), (2, "B", 4900), (3, "C", 3900)])
+        self.put_users(("2026-12-10", 21), [(1, "X", 251000), (2, "Y", 1)])
+
+    def test_users_25_hours_newest_first(self):
+        self._users_setup()
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        hours = doc["songs"][0]["hours"]
+        self.assertEqual(len(hours), 25)
+        self.assertEqual(hours[0]["time"], "2026-12-11T21:00+09:00")
+        self.assertEqual(hours[-1]["time"], "2026-12-10T21:00+09:00")
+        self.assertEqual(hours[1]["users"], 269401)
+        self.assertIsNone(hours[5]["users"])
+
+    def test_users_rank_and_t100_outside_top3(self):
+        self._users_setup()
+        self.put_rank("melon_realtime", "2026-12-11", 19, [entry(5, "A")])
+        self.put_rank("melon_top100", "2026-12-11", 19, [entry(4, "A")])
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        h = doc["songs"][0]["hours"][2]  # 19시
+        self.assertEqual((h["rank"], h["t100"], h["users"]), (5, 4, None))
+
+    def test_users_title_from_realtime_snapshot(self):
+        self._users_setup()
+        self.put_rank("melon_realtime", "2026-12-11", 20, [entry(1, "A", "제목A")])
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        s = doc["songs"][0]
+        self.assertEqual((s["title"], s["artist"]), ("제목A", "가수"))
+        self.assertEqual(s["album_img"], "http://x/A")
+        self.assertEqual(s["female"], 55)
+        self.assertIsNone(doc["songs"][1]["title"])
+
+    def test_users_peak_since_start(self):
+        self._users_setup()
+        self.store.write_json("users_peak.json", {"A": {"users": 100, "time": "2026-12-01T10:00+09:00"},
+                                                  "B": {"users": 99999, "time": "2026-12-01T10:00+09:00"}})
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        self.assertEqual(doc["songs"][0]["peak"], {"users": 270100, "time": "2026-12-11T21:00+09:00"})
+        self.assertEqual(doc["songs"][1]["peak"], {"users": 99999, "time": "2026-12-01T10:00+09:00"})
+        saved = self.store.read_json("users_peak.json", {})
+        self.assertEqual(saved["A"]["users"], 270100)
+        self.assertEqual(saved["B"]["users"], 99999)
+
+    def test_users_by_rank_yesterday(self):
+        self._users_setup()
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        self.assertEqual(doc["by_rank"][0], {"rank": 1, "now": 270100, "yesterday": 251000})
+        self.assertEqual(doc["by_rank"][2]["yesterday"], None)  # 어제 3위 없음
+        self.assertEqual(doc["rank_time"], "2026-12-11T21:00+09:00")
+        self.assertEqual(doc["updated_at"], "2026-12-11T21:10+09:00")
+
+    def test_users_by_rank_no_yesterday_file(self):
+        self.put_users(("2026-12-11", 21), [(1, "A", 7)])
+        doc = live.build_users(kst(2026, 12, 11, 21, 10), self.store)
+        self.assertIsNone(doc["by_rank"][0]["yesterday"])
+
+    def test_users_before_first_file_is_none(self):
+        self.assertIsNone(live.build_users(kst(2026, 12, 11, 21, 10), self.store))
+
+    def test_write_live_writes_version_last_with_hashes(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        self.store.write_latest({"updated_at": "x"})
+        paths = live.write_live(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertEqual(paths[-1], "live/version.json")
+        v = self.store.read_json("live/version.json", None)
+        self.assertEqual(v["poll_ms"], 5000)
+        self.assertRegex(v["files"]["live/top100.json"], r"^[0-9a-f]{12}$")
+        self.assertRegex(v["files"]["latest.json"], r"^[0-9a-f]{12}$")
+
+    def test_write_live_skips_missing_parts(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        paths = live.write_live(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertNotIn("live/users.json", paths)
+        self.assertIsNone(self.store.read_json("live/users.json", None))
+        v = self.store.read_json("live/version.json", None)
+        self.assertNotIn("live/users.json", v["files"])
+        self.assertNotIn("latest.json", v["files"])
+
+    def test_write_live_includes_users(self):
+        self.put_top("2026-12-11T21:00+09:00", [entry(1, "A")])
+        self._users_setup()
+        paths = live.write_live(kst(2026, 12, 11, 21, 10), self.store, SONGS)
+        self.assertIn("live/users.json", paths)
+        self.assertIn("live/users.json", self.store.read_json("live/version.json", None)["files"])
+
 
 if __name__ == "__main__":
     unittest.main()

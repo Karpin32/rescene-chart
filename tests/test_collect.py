@@ -91,6 +91,20 @@ class CollectTest(unittest.TestCase):
     def site(self, site):
         return self.read("status.json", {}).get(site, {})
 
+    def test_run_slot_live_failure_does_not_stop_alerts(self):
+        with mock.patch("collector.live.write_live", side_effect=RuntimeError("boom")), \
+                mock.patch.object(self.alerts, "sync") as sync:
+            res = self.run_at(22, 0)
+        self.assertIn("live", res["failed"])
+        sync.assert_called_once()
+        self.assertTrue(self.exists("latest.json"))
+
+    def test_run_slot_writes_live_files(self):
+        res = self.run_at(22, 0)
+        self.assertNotIn("live", res["failed"])
+        self.assertTrue(self.exists("live/version.json"))
+        self.assertTrue(self.exists("live/top100.json"))
+
     def test_full_hour_slot_saves_all_hourly_charts(self):
         res = self.run_at(22, 0)
         for c in HOURLY:

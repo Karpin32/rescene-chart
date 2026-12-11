@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from collector.daily import run_daily
 from collector.http import BlockedError, CapReached, FetchError, SITE_OF
+from collector import live
 from collector.latest import build_latest
 from collector.select import CHARTS as REPORT_CHARTS, select_predict_targets, select_report_targets, top100_usable
 from collector.songs import RESCENE_ARTIST_ID, best_rank, match_entry, song_by_melon_id
@@ -513,6 +514,10 @@ def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
         store.write_latest(build_latest(slot, store, status, songs, run.fresh))
     except Exception:  # latest.json 실패가 알림·정리를 막지 않게
         run.res["failed"].append("latest")
+    try:
+        live.write_live(slot, store, songs)
+    except Exception:  # live 파일 실패가 알림·정리를 막지 않게
+        run.res["failed"].append("live")
     alerts.sync(status.alerts_needed())
     if slot.hour == 4 and slot.minute == 0:
         store.prune(slot.date())
