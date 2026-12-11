@@ -582,6 +582,7 @@ function paintFive() {
   const line = cssVar("--line", "#dcd9ea");
   f.graph.replaceChildren();
   f.chart = lineChart(f.graph, {
+    height: window.innerWidth < 900 ? 320 : 420,
     legend: { show: false },
     cursor: { drag: { x: false, y: false } },
     scales: { x: { time: false } },
