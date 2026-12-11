@@ -1,7 +1,7 @@
 // 예측(30분·40분·50분) 탭: TOP100 100곡의 예측 표와 예측 적중 기록 카드.
 import { albumImg, renderTable } from "../ui.js";
 import { basis } from "../lib/format.js";
-import { predictRows, notice, hitText, hitRows } from "../lib/predictview.js";
+import { predictRows, notice, hitText, hitRows, hourText } from "../lib/predictview.js";
 
 const SHOW = 10; // 적중 카드에서 처음 보여 주는 줄 수
 
@@ -46,8 +46,8 @@ const COLUMNS = [
 
 const HIT_COLUMNS = [
   { label: "곡명", cls: "c-song", render: (r) => el("div", "song-title", r.title) },
-  { label: "예측", cls: "num", render: (r) => String(r.predicted) },
-  { label: "실제", cls: "num", render: (r) => String(r.actual) },
+  { label: "예측", cls: "num", render: (r) => r.predictedText },
+  { label: "실제", cls: "num", render: (r) => r.actualText },
   { label: "차이", cls: "c-change", render: (r) => el("span", "chg " + r.diff.dir, r.diff.text) },
 ];
 
@@ -70,7 +70,7 @@ export function mount(el0, store) {
   hhead.append(el("h2", null, "예측 적중 기록"), hitsBasis);
   const lastBox = el("div", "hits-last");
   const summary = el("dl", "hits-summary");
-  const rule = el("p", "hits-rule", "정확 = 예측과 실제 순위가 같음, ±1 = 한 계단 이내로 맞음");
+  const rule = el("p", "hits-rule", "정확 = 예측과 실제 순위가 같음, ±1 = 한 계단 이내로 맞음. 차이 ▲: 실제 순위가 예측보다 높음");
   hits.append(hhead, lastBox, summary, rule);
 
   const layout = el("div", "predict-layout");
@@ -116,7 +116,7 @@ function paintHits(doc) {
   const last = h.last;
   c.hitsBasis.textContent = last && last.hour ? basis(last.hour, "rank").replace("기준", "실제") : "";
   const box = c.lastBox;
-  const title = el("h3", "hits-sub", last && last.hour ? `${/T(\d{2}):/.exec(last.hour)[1]}:00 실제 vs 직전 50분 예측` : "직전 시각 실제 vs 50분 예측");
+  const title = el("h3", "hits-sub", last && last.hour ? `${hourText(last.hour)}:00 실제 vs 직전 50분 예측` : "직전 시각 실제 vs 50분 예측");
   if (!last || !last.total) {
     box.replaceChildren(title, el("p", "placeholder", "기록 없음"));
   } else {

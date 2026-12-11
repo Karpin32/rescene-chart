@@ -38,10 +38,11 @@ export function predictRows(doc) {
   });
 }
 
-const hh = (iso) => {
-  const m = /T(\d{2}):/.exec(iso || "");
+export function hourText(iso) {
+  const m = /T(\d{2}):/.exec(typeof iso === "string" ? iso : "");
   return m ? m[1] : "";
-};
+}
+const hh = hourText;
 
 export function notice(doc) {
   const slots = (doc && doc.slots) || {};
@@ -60,13 +61,17 @@ export function hitRows(doc, last) {
   const byId = new Map();
   for (const e of doc && Array.isArray(doc.rows) ? doc.rows : []) byId.set(e.song_id, e);
   const rows = (last && Array.isArray(last.rows) ? last.rows : []).map((r) => {
-    const d = r.predicted - r.actual;
+    const hasP = typeof r.predicted === "number";
+    const hasA = typeof r.actual === "number";
+    const d = hasP && hasA ? r.predicted - r.actual : null;
     return {
       key: r.song_id,
       title: r.title || "",
       predicted: r.predicted,
       actual: r.actual,
-      diff: d === 0 ? { text: "일치", dir: "same" } : rankChange(d, false),
+      predictedText: hasP ? String(r.predicted) : "",
+      actualText: hasA ? String(r.actual) : "차트 밖",
+      diff: d === null ? { text: "-", dir: "same" } : d === 0 ? { text: "일치", dir: "same" } : rankChange(d, false),
       rescene: isRescene(byId.get(r.song_id)),
     };
   });

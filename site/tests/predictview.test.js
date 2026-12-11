@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { predictRows, notice, hitText, hitRows } from "../js/lib/predictview.js";
+import { predictRows, notice, hitText, hitRows, hourText } from "../js/lib/predictview.js";
 
 const row = (rank, o = {}) => ({ rank, song_id: "s" + rank, title: "곡" + rank, artist: "가수", album_img: null, rescene_key: null, p30: null, p40: null, p50: null, ...o });
 const slot = (o = {}) => ({ time: "t", mode: "full", complete: true, requested: 100, targets: 100, failed: 0, ...o });
@@ -73,4 +73,19 @@ test("hitRows: 리센느 곡 먼저, 그다음 원래 순서, 차이 계산", ()
   assert.deepEqual(r[0].diff, { text: "▲3", dir: "up" }); // predicted - actual: 실제가 더 위
   assert.deepEqual(r[1].diff, { text: "▼1", dir: "down" });
   assert.deepEqual(r[2].diff, { text: "일치", dir: "same" });
+});
+
+test("hitRows: 차트 밖(actual null) 줄은 가짜 변동 없이 '-'", () => {
+  const r = hitRows({ rows: [] }, { rows: [{ song_id: "q", title: "빠진곡", predicted: 95, actual: null }, { song_id: "w", title: "x", predicted: null, actual: 3 }] });
+  assert.deepEqual(r[0].diff, { text: "-", dir: "same" });
+  assert.equal(r[0].actualText, "차트 밖");
+  assert.equal(r[0].predictedText, "95");
+  assert.equal(r[1].predictedText, "");
+  assert.deepEqual(r[1].diff, { text: "-", dir: "same" });
+});
+
+test("hourText: 이상한 형식도 안전", () => {
+  assert.equal(hourText("2026-12-11T23:00+09:00"), "23");
+  assert.equal(hourText("이상함"), "");
+  assert.equal(hourText(undefined), "");
 });
