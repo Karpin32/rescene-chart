@@ -130,7 +130,7 @@ class RunTest(unittest.TestCase):
         self.addCleanup(setattr, run, "run_slot", orig)
         cmds = []
 
-        def runner(cmd, shell=False):
+        def runner(cmd, shell=False, **kw):
             cmds.append((cmd, shell))
             return type("R", (), {"returncode": 1 if len(cmds) == 1 else 0})()
         code, out = self.main(["--loop", "--minutes", "10", "--offline", "--data", self.root,
@@ -142,11 +142,41 @@ class RunTest(unittest.TestCase):
 
     def test_after_slot_runs_once_for_single_slot(self):
         cmds = []
-        runner = lambda cmd, shell=False: cmds.append(cmd) or type("R", (), {"returncode": 0})()  # noqa: E731
+        runner = lambda cmd, shell=False, **kw: cmds.append(cmd) or type("R", (), {"returncode": 0})()  # noqa: E731
         code, out = self.main(["--slot", "2026-12-10T22:00", "--offline", "--data", self.root,
                                "--after-slot", "echo x"], runner=runner)
         self.assertEqual(code, 0, out)
         self.assertEqual(cmds, ["echo x"])
+
+
+class HangGuardTest(unittest.TestCase):
+    """실측(2026-12-11 깃허브): 구간이 끝나지 않고 멈춤 → 저장 명령 시간 상한과 구간 감시."""
+
+    def test_after_slot_has_timeout_and_survives_expiry(self):
+        import subprocess
+        from collector.run import AFTER_TIMEOUT_SECONDS, run_after
+        seen = {}
+
+        def runner(cmd, shell=False, **kw):
+            seen.update(kw)
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        run_after("bash x.sh", runner)  # 예외가 밖으로 나오지 않아야 한다
+        self.assertEqual(seen["timeout"], AFTER_TIMEOUT_SECONDS)
+
+    def test_loop_arms_and_cancels_watchdog_each_slot(self):
+        from unittest import mock
+        from collector import run as runmod
+        t0 = datetime(2026, 12, 10, 22, 0, 30, tzinfo=KST)
+        now = [t0]
+        with mock.patch.object(runmod, "execute_slot", return_value={"done": [], "skipped": [], "failed": []}), \
+                mock.patch.object(runmod.faulthandler, "dump_traceback_later") as arm, \
+                mock.patch.object(runmod.faulthandler, "cancel_dump_traceback_later") as cancel:
+            def sleep(s):
+                now[0] = now[0] + timedelta(seconds=s)
+            runmod.loop(11, "unused", True, lambda: now[0], sleep)
+        self.assertEqual(arm.call_count, 2)
+        self.assertEqual(cancel.call_count, 2)
+        arm.assert_called_with(runmod.SLOT_WATCHDOG_SECONDS, exit=False)
 
 
 if __name__ == "__main__":

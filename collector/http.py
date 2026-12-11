@@ -12,6 +12,7 @@ from .timeutil import now_kst
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 TIMEOUT = 12
+TOTAL_TIMEOUT = 30  # 응답 하나를 다 받는 데 쓰는 최대 시간(초). 조금씩 계속 오는 응답에 멈추지 않게.
 MIN_GAP = 1.0
 RETRY_DELAYS = (5, 15)
 CAPS = {"melon": 130, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
@@ -63,7 +64,15 @@ def _default_transport(url, headers, timeout, data=None):
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read()
+            deadline = time.monotonic() + TOTAL_TIMEOUT
+            chunks = []
+            while True:
+                if time.monotonic() > deadline:
+                    raise socket.timeout(f"응답 전체 받기 {TOTAL_TIMEOUT}초 초과")
+                b = resp.read(65536)
+                if not b:
+                    return resp.status, b"".join(chunks)
+                chunks.append(b)
     except urllib.error.HTTPError as e:
         return e.code, b""
 

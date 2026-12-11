@@ -207,5 +207,37 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(SITE_OF("https://charts-spotify-com-service.spotify.com/x"), "spotify")
 
 
+class DefaultTransportTest(unittest.TestCase):
+    """실측(2026-12-11 깃허브): 구간 하나가 끝나지 않고 멈춤 → 응답 전체 받기에 시간 상한."""
+
+    def _run(self, chunks, clock_steps):
+        from unittest import mock
+        from collector import http
+
+        class Resp:
+            status = 200
+            def __init__(self):
+                self.left = list(chunks)
+            def read(self, n=-1):
+                return self.left.pop(0) if self.left else b""
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        ticks = iter(clock_steps)
+        with mock.patch.object(http.urllib.request, "urlopen", return_value=Resp()), \
+                mock.patch.object(http.time, "monotonic", side_effect=lambda: next(ticks)):
+            return http._default_transport("https://x.melon.com/a", {}, 12)
+
+    def test_reads_all_chunks(self):
+        self.assertEqual(self._run([b"ab", b"cd"], [0, 1, 2, 3]), (200, b"abcd"))
+
+    def test_total_deadline_raises_timeout(self):
+        from collector.http import TOTAL_TIMEOUT
+        with self.assertRaises(socket.timeout):
+            self._run([b"a"] * 100, [0] + [TOTAL_TIMEOUT + 1] * 100)
+
+
 if __name__ == "__main__":
     unittest.main()

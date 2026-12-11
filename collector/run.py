@@ -1,5 +1,6 @@
 """명령줄 실행: 한 구간 실행 / 연속 루프 / 오프라인 확인."""
 import argparse
+import faulthandler
 import os
 import subprocess
 import sys
@@ -18,6 +19,8 @@ LOCK_NAME = ".lock"
 LOCK_MAX_AGE = timedelta(hours=2)
 LOOP_DELAY = timedelta(seconds=3)
 SLOT = timedelta(minutes=5)
+SLOT_WATCHDOG_SECONDS = 240  # 구간 하나가 이보다 오래 걸리면 모든 스레드의 위치를 로그에 남긴다(멈춘 곳 진단용)
+AFTER_TIMEOUT_SECONDS = 180  # --after-slot 명령(커밋·푸시) 최대 실행 시간
 DEFAULT_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
@@ -111,7 +114,7 @@ def run_after(cmd, runner) -> None:
     if not cmd:
         return
     try:
-        res = runner(cmd, shell=True)
+        res = runner(cmd, shell=True, timeout=AFTER_TIMEOUT_SECONDS)
         if res.returncode != 0:
             print(f"--after-slot 명령 실패: 종료 코드 {res.returncode}", flush=True)
     except Exception as e:
@@ -129,10 +132,13 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
         sleep(max(0.0, (target - now).total_seconds()))
         if lock:
             refresh_lock(lock, clock)
+        faulthandler.dump_traceback_later(SLOT_WATCHDOG_SECONDS, exit=False)
         try:
             print(summary(slot, execute_slot(slot, data, offline, clock)), flush=True)
         except Exception as e:  # 한 구간 오류가 루프를 멈추지 않게
             print(f"[{fmt(slot)}] 오류: {type(e).__name__}: {e}", flush=True)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
         run_after(after, runner)
 
 
