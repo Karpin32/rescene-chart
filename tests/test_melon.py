@@ -77,6 +77,20 @@ class MelonParseTest(unittest.TestCase):
         self.assertEqual(g["songs"][0]["points"], [0.0, 11.63939])
         self.assertEqual(g["songs"][0]["song_id"], "604232619")
 
+    def test_five_graph_blank_points_are_none(self):
+        # 실측 2026-12-11 14:00: 새로 진입한 곡은 진입 전 구간 VAL이 빈 문자열
+        g = parse_five_graph(read_json("melon_five_new_entry.json"))
+        self.assertEqual(g["rank_time"], "2026-12-11T14:00+09:00")
+        self.assertEqual([s["rank"] for s in g["songs"]], [1, 2, 3, 4, 5])
+        self.assertEqual(g["songs"][2]["points"][:3], [None, 0.0, 3.79318])
+        self.assertEqual(g["songs"][4]["points"][:6], [None] * 6)
+        self.assertEqual(len(g["songs"][0]["points"]), 13)
+
+    def test_hour_graph_blank_points_are_none(self):
+        d = read_json("melon_hourgraph.json")
+        d["response"]["GRAPHDATALIST"][0]["GRAPHDATA"][0]["VAL"] = ""
+        self.assertIsNone(parse_hour_graph(d)["songs"][0]["points"][0])
+
     def test_hour_graph_ent_ranks(self):
         h = parse_hour_graph(read_json("melon_hourgraph.json"))
         self.assertEqual(h["songs"][0]["ent_ranks"][:3], [3, 4, 3])

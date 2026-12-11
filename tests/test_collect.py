@@ -293,5 +293,13 @@ class CollectTest(unittest.TestCase):
             prune.assert_called_once_with(date(2026, 12, 10))
 
 
+class ShortErrorTest(unittest.TestCase):
+    def test_parse_error_keeps_reason(self):
+        from collector.collect import _short
+        from collector.sources import ParseError
+        self.assertEqual(_short(ParseError("SONGLIST 98줄 != 100")), "ParseError: SONGLIST 98줄 != 100")
+        self.assertEqual(len(_short(ParseError("x" * 500))), len("ParseError: ") + 120)
+
+
 if __name__ == "__main__":
     unittest.main()

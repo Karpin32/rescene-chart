@@ -47,7 +47,12 @@ def _kst(s: str) -> datetime:
 
 
 def _short(e: Exception) -> str:
-    """상태 기록용 짧은 오류 (클래스 이름 + HTTP 상태). 주소·헤더는 넣지 않는다."""
+    """상태 기록용 짧은 오류 (클래스 이름 + HTTP 상태). 주소·헤더는 넣지 않는다.
+
+    해석 오류는 원인을 알 수 있게 내용도 남긴다 (우리 쪽 문구 + 공개 차트 값이라 비밀 없음).
+    """
+    if isinstance(e, ParseError):
+        return f"ParseError: {str(e)[:120]}"
     st = getattr(e, "status", None)
     return f"{type(e).__name__} {st}" if st else type(e).__name__
 

@@ -57,6 +57,13 @@ def _int_or_none(v):
     return int(s) if s.lstrip("-").isdigit() else None
 
 
+def _float_or_none(v):
+    """그래프 값. 그 시각에 차트에 없던 곡은 빈 문자열로 온다."""
+    if v is None or str(v).strip() == "":
+        return None
+    return float(v)
+
+
 # ---------- TOP100 HTML ----------
 _TR = re.compile(r'<tr\b[^>]*\bdata-song-no="(\d+)"[^>]*>(.*?)</tr>', re.S)
 _TAG = re.compile(r"<[^>]+>")
@@ -160,7 +167,7 @@ def parse_five_graph(data: dict) -> dict:
                       "title": str(info["SONGNAME"]),
                       "artist": _artists(info["ARTISTLIST"])[0],
                       "score": float(g["LSTGRPCURSCORE"]),
-                      "points": [float(p["VAL"]) for p in g["GRAPHDATA"]]})
+                      "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]]})
     return {"chart": "melon_hot100_5min", "rank_time": _rank_time(resp), "songs": songs}
 
 
@@ -173,7 +180,7 @@ def parse_hour_graph(data: dict) -> dict:
         songs.append({
             "rank": int(info["CURRANK"]), "song_id": str(g["SONGID"]),
             "title": str(info["SONGNAME"]),
-            "points": [float(p["VAL"]) for p in g["GRAPHDATA"]],
+            "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]],
             "ent_ranks": [_int_or_none(p.get("RANK")) for p in g["ENTGRAPHDATA"]],
             "peak_time": g.get("PEEKTIME") or None,
             "first_rank_count": _int_or_none(g.get("FIRSTRANKCOUNT")),
