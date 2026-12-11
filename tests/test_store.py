@@ -231,8 +231,19 @@ class StoreTest(unittest.TestCase):
         self.store.save_daily(snap("melon_daily", "2026-12-10T00:00+09:00"))
         self.assertIsNone(self.store.latest_snapshot("melon_daily"))
 
+    def test_has_chart_graph_false_when_users_null(self):
+        h = datetime(2026, 12, 11, 18, 0, tzinfo=KST)
+        g = {"chart": "melon_chart_graph", "rank_time": "2026-12-11T18:00+09:00", "x_labels": [],
+             "songs": [{"rank": 1, "song_id": "A", "users": None}, {"rank": 2, "song_id": "B", "users": 5}]}
+        self.store.save_chart_graph(g)
+        self.assertFalse(self.store.has_chart_graph(h))
+        g["songs"][0]["users"] = 7
+        self.store.save_chart_graph(g)
+        self.assertTrue(self.store.has_chart_graph(h))
+
     def test_chart_graph_saved_by_rank_hour(self):
-        g = {"chart": "melon_chart_graph", "rank_time": "2026-12-11T18:00+09:00", "x_labels": [], "songs": []}
+        g = {"chart": "melon_chart_graph", "rank_time": "2026-12-11T18:00+09:00", "x_labels": [],
+             "songs": [{"rank": 1, "song_id": "A", "users": 10}]}
         self.store.save_chart_graph(g)
         self.assertTrue(os.path.exists(self.p("users", "2026-12-11", "18.json")))
         self.assertTrue(self.store.has_chart_graph(datetime(2026, 12, 11, 18, 0, tzinfo=KST)))

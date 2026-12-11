@@ -291,8 +291,9 @@ class _Run:
         while True:
             g = melon.parse_chart_graph(self.client.get_json(melon.CHART_GRAPH))
             got = _kst(g["rank_time"]).replace(minute=0)  # 시 단위로 비교
-            self._seen("melon_chart_graph", hour, got >= hour)
-            if (got >= hour or self.slot.minute >= GIVE_UP_MINUTE or polls >= GRAPH_POLLS
+            done = got >= hour and melon.chart_graph_complete(g)  # 통계까지 찬 값만 새 값
+            self._seen("melon_chart_graph", hour, done)
+            if (done or got > hour or self.slot.minute >= GIVE_UP_MINUTE or polls >= GRAPH_POLLS
                     or self.client.graph_polls_this_hour() >= GRAPH_POLLS_PER_HOUR or not self._can_poll()):
                 break
             polls += 1
@@ -301,9 +302,12 @@ class _Run:
             self.client.sleep(POLL_GAP)
         self.status.ok("melon")
         if got == hour:
-            self.store.save_chart_graph(g)
-            self.status.ok("melon_chart_graph")
-            self.res["done"].append("melon_chart_graph")
+            self.store.save_chart_graph(g)  # 통계가 비어도 그래프 점은 저장한다
+            if melon.chart_graph_complete(g):
+                self.status.ok("melon_chart_graph")
+                self.res["done"].append("melon_chart_graph")
+            else:
+                self.res["skipped"].append("melon_chart_graph:nostats")  # 다음 구간에 다시 받는다
         elif got > hour or self.slot.minute < GIVE_UP_MINUTE:
             self.res["skipped"].append("melon_chart_graph:pending")  # 다음 구간에 다시 시도
         else:

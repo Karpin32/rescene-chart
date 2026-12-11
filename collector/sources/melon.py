@@ -269,6 +269,12 @@ def parse_chart_graph(data: dict) -> dict:
             "songs": songs}
 
 
+def chart_graph_complete(g) -> bool:
+    """곡이 있고 모든 곡의 이용자수(CHARTSTATIC)가 채워졌는지. 멜론은 정각 뒤 그래프를 먼저 바꾸고 통계를 늦게 채운다."""
+    songs = g.get("songs") if isinstance(g, dict) else None
+    return bool(songs) and all(isinstance(x, dict) and x.get("users") is not None for x in songs)
+
+
 @wrap_errors
 def parse_top_five(data: dict) -> dict:
     """GRAPHRANK는 0부터 센다. 기준 시각은 응답에 없어 호출 측이 정하고, FIVETIME = 다음 정각(실측 2026-12-11)이라 원값을 five_time에 남긴다."""

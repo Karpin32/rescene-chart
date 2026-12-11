@@ -58,6 +58,15 @@ def cg_body(hour, day="2026.12.11"):
     return edit_json("melon_chart_graph.json", set_time(day, hour))
 
 
+def cg_nostats(hour, day="2026.12.11"):
+    """정각 그래프는 바뀌었지만 CHARTSTATIC(이용자수 통계)가 비어 있는 응답."""
+    def fn(d):
+        set_time(day, hour)(d)
+        for g in d["response"]["GRAPHDATALIST"]:
+            g.pop("CHARTSTATIC", None)
+    return edit_json("melon_chart_graph.json", fn)
+
+
 class CollectTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -853,6 +862,35 @@ class CollectTest(unittest.TestCase):
         self.assertIsNone(self.site("melon_chart_graph").get("last_error"))
         tm = {r["item"]: r for r in self.read("timing/2026-12.json")}
         self.assertEqual(tm["melon_chart_graph"]["stale_checks"], 1)
+
+    def test_chart_graph_incomplete_keeps_polling(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_nostats("18:00"), cg_body("18:00")]
+        res = self.run_at(18, 5, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), 2)
+        saved = self.read("users/2026-12-11/18.json")
+        self.assertTrue(all(x["users"] is not None for x in saved["songs"]))
+        self.assertIn("melon_chart_graph", res["done"])
+        self.assertNotIn("melon_chart_graph:nostats", res["skipped"])
+
+    def test_chart_graph_incomplete_saved_and_retried_next_slot(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_nostats("18:00")]
+        self.set_polls(MAX_POLLS_PER_HOUR, hour="2026-12-11T18")
+        res = self.run_at(18, 5, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), 1)
+        self.assertIn("melon_chart_graph:nostats", res["skipped"])
+        self.assertNotIn("melon_chart_graph", res["done"])
+        self.assertNotIn("melon_chart_graph", res["failed"])
+        self.assertTrue(self.exists("users/2026-12-11/18.json"))
+        self.assertTrue(all(x["users"] is None for x in self.read("users/2026-12-11/18.json")["songs"]))
+        self.assertFalse(self.store.has_chart_graph(datetime(2026, 12, 11, 18, 0, tzinfo=KST)))
+        self.net.bodies.q["chart_graph"] = [cg_body("18:00")]
+        self.set_polls(0, hour="2026-12-11T18")
+        res = self.run_at(18, 10, day=11)
+        self.assertIn("melon_chart_graph", res["done"])
+        self.assertTrue(all(x["users"] is not None for x in self.read("users/2026-12-11/18.json")["songs"]))
+        self.assertTrue(self.store.has_chart_graph(datetime(2026, 12, 11, 18, 0, tzinfo=KST)))
 
     def test_chart_graph_skipped_before_05(self):
         self.graph_slot_bodies()

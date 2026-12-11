@@ -7,6 +7,7 @@ import tempfile
 from datetime import date, datetime, timedelta
 
 from .sources import ParseError
+from .sources.melon import chart_graph_complete
 from .timeutil import KST, fmt
 
 _DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$")
@@ -154,7 +155,8 @@ class Store:
 
     def has_chart_graph(self, hour: datetime) -> bool:
         dt = hour.astimezone(KST)
-        return os.path.exists(self._path(f"users/{dt:%Y-%m-%d}/{dt:%H}.json"))
+        g = self.read_json(f"users/{dt:%Y-%m-%d}/{dt:%H}.json", None)
+        return chart_graph_complete(g)  # 통계가 비어 있으면 다시 받아 덮어쓴다
 
     def save_top_five(self, slot: datetime, f: dict) -> None:
         """TOP100 5분 그래프. 파일 시 = FIVETIME(점들이 향하는 다음 정각, 0~23). 같은 주기 안에서는 점이 늘어나므로 덮어쓴다.
