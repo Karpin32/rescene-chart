@@ -111,7 +111,10 @@
 .pcell-rank { font-weight: 700; }
 .pcell-main .chg { font-size: 11px; }
 .pcell-none { color: var(--text-dim); }
-.pcell-daily { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.table th.th-group { text-align: center; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.table th.th-sub { font-size: 11px; font-weight: 600; color: var(--text-dim); text-align: center; padding-top: 4px; }
+.table th[rowspan] { vertical-align: bottom; }
+.rescene-table .c-daily .pcell-rank { font-weight: 600; }
 .detail { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; }
 .detail[hidden], .detail-backdrop[hidden] { display: none; }
 .detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }

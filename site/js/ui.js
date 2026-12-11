@@ -32,12 +32,39 @@ export function renderTable(el, columns, rows, opts = {}) {
   }
   const table = document.createElement("table");
   table.className = "table";
-  const head = table.createTHead().insertRow();
-  for (const c of columns) {
+  // 열에 group이 있으면 머리를 두 줄로: 윗줄은 같은 group끼리 묶은 칸, 아랫줄은 각 열 이름.
+  // group이 없는 열은 두 줄을 한 칸으로 합친다.
+  const thead = table.createTHead();
+  const grouped = columns.some((c) => c.group);
+  const head = thead.insertRow();
+  const sub = grouped ? thead.insertRow() : null;
+  for (let i = 0; i < columns.length; i++) {
+    const c = columns[i];
     const th = document.createElement("th");
-    th.textContent = c.label;
     if (c.cls) th.className = c.cls;
-    head.appendChild(th);
+    if (!grouped) {
+      th.textContent = c.label;
+      head.appendChild(th);
+      continue;
+    }
+    if (!c.group) {
+      th.textContent = c.label;
+      th.rowSpan = 2;
+      head.appendChild(th);
+      continue;
+    }
+    if (i === 0 || columns[i - 1].group !== c.group) {
+      let span = 1;
+      while (i + span < columns.length && columns[i + span].group === c.group) span++;
+      const g = document.createElement("th");
+      g.textContent = c.group;
+      g.colSpan = span;
+      g.className = "th-group" + (c.cls ? " " + c.cls : "");
+      head.appendChild(g);
+    }
+    th.textContent = c.label;
+    th.classList.add("th-sub");
+    sub.appendChild(th);
   }
   const body = table.createTBody();
   for (const row of rows) {

@@ -64,9 +64,10 @@ function titles(store) {
   return out;
 }
 
-function platformCell(row, [rt, daily]) {
+// 한 차트의 순위 칸: 순위와 변동(같으면 생략), 없으면 "-".
+function platformCell(row, chartKey) {
   const box = el("div", "pcell");
-  const main = row.cells[rt];
+  const main = row.cells[chartKey];
   if (main && typeof main.rank === "number") {
     const top = el("div", "pcell-main");
     top.append(el("span", "pcell-rank", String(main.rank)));
@@ -78,11 +79,16 @@ function platformCell(row, [rt, daily]) {
   } else {
     box.append(el("div", "pcell-main pcell-none", "-"));
   }
-  if (daily) {
-    const d = row.cells[daily];
-    box.append(el("div", "pcell-daily", d && typeof d.rank === "number" ? `일간 ${d.rank}` : "일간 -"));
-  }
   return box;
+}
+
+// 실시간·일간이 다 있는 차트는 "멜론" 아래 "실시간 | 일간" 두 열로 나눈다.
+function platformColumns([rt, daily, label]) {
+  if (!daily) return [{ label, cls: "c-plat", render: (r) => platformCell(r, rt) }];
+  return [
+    { group: label, label: "실시간", cls: "c-plat", render: (r) => platformCell(r, rt) },
+    { group: label, label: "일간", cls: "c-plat c-daily", render: (r) => platformCell(r, daily) },
+  ];
 }
 
 function columns() {
@@ -96,7 +102,7 @@ function columns() {
         return a;
       },
     },
-    ...PLATFORM_COLUMNS.map((col) => ({ label: col[2], cls: "c-plat", render: (r) => platformCell(r, col) })),
+    ...PLATFORM_COLUMNS.flatMap(platformColumns),
   ];
 }
 
