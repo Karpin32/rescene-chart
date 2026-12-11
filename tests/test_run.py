@@ -94,6 +94,26 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(self.root, "status.json"), "w", encoding="utf-8") as f:
             json.dump({"melon": base}, f)
 
+    def test_early_push_runs_in_background_and_slot_end_waits(self):
+        import threading
+        order, gate, started = [], threading.Event(), threading.Event()
+
+        def runner(cmd, shell, timeout):
+            order.append(("start", threading.current_thread() is threading.main_thread()))
+            if len(order) == 1:
+                started.set()
+                gate.wait(5)  # 첫 먼저 올리기가 오래 걸리는 동안
+            order.append(("end",))
+            return type("R", (), {"returncode": 0})()
+        e = run.EarlyPush("x", runner)
+        e.push()
+        started.wait(5)
+        order.append(("batch continues",))  # 올리는 동안 수집은 계속된다
+        gate.set()
+        e.push()  # 앞 올리기가 끝난 뒤 시작
+        e.wait()
+        self.assertEqual(order, [("start", False), ("batch continues",), ("end",), ("start", False), ("end",)])
+
     def test_melon_stuck_rules(self):
         now = kst(23, 0)
         self._melon_status(failing_since=run.fmt(kst(22, 40)), last_success=run.fmt(kst(22, 30)))

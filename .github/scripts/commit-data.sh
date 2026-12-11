@@ -48,10 +48,11 @@ push_failed() {
 
 cd data || exit 1
 
-# 실행 중 잠금 파일은 커밋하지 않는다.
+# 실행 중 잠금 파일과, 쓰는 도중의 임시 파일(먼저 올리기가 수집과 동시에 돌 때)은 커밋하지 않는다.
 if [ ! -f .gitignore ]; then
   printf '.lock\n' > .gitignore
 fi
+grep -qxF '*.tmp' .gitignore || printf '*.tmp\n' >> .gitignore
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

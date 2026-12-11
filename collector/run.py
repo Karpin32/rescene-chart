@@ -5,6 +5,7 @@ import faulthandler
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -154,6 +155,24 @@ def melon_stuck(data, now) -> bool:
     return now - since >= MELON_STUCK
 
 
+class EarlyPush:
+    """예측 배치 도중 먼저 올리기. 올리는(커밋·푸시) 동안에도 곡을 계속 받도록 별도 스레드에서 돌린다.
+    git이 겹치지 않게 앞의 올리기가 끝난 뒤에만 다음 것을 시작하고, 구간 끝 올리기 전에도 기다린다."""
+
+    def __init__(self, after, runner):
+        self.after, self.runner, self.thread = after, runner, None
+
+    def push(self) -> None:
+        self.wait()
+        self.thread = threading.Thread(target=run_after, args=(self.after, self.runner), daemon=True)
+        self.thread.start()
+
+    def wait(self) -> None:
+        if self.thread is not None:
+            self.thread.join(AFTER_TIMEOUT_SECONDS + 10)
+            self.thread = None
+
+
 def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=subprocess.run) -> None:
     started = clock()
     end = started + timedelta(minutes=minutes)
@@ -168,12 +187,14 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
             refresh_lock(lock, clock)
         faulthandler.dump_traceback_later(SLOT_WATCHDOG_SECONDS, exit=False)
         try:
-            early = (lambda: run_after(after, runner)) if after else None  # 예측 앞쪽 곡을 먼저 올린다
-            print(summary(slot, execute_slot(slot, data, offline, clock, early)), flush=True)
+            early = EarlyPush(after, runner) if after else None  # 예측 앞쪽 곡을 먼저 올린다
+            print(summary(slot, execute_slot(slot, data, offline, clock, early and early.push)), flush=True)
         except Exception as e:  # 한 구간 오류가 루프를 멈추지 않게
             print(f"[{fmt(slot)}] 오류: {type(e).__name__}: {e}", flush=True)
         finally:
             faulthandler.cancel_dump_traceback_later()
+            if early:
+                early.wait()
         run_after(after, runner)
         now = clock()
         if not offline and now - started >= MIN_RUN_BEFORE_RESTART and melon_stuck(data, now):

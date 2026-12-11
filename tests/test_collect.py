@@ -693,7 +693,7 @@ class CollectTest(unittest.TestCase):
         self.assertTrue(doc["complete"])
         self.assertEqual(len(doc["rows"]), 5)
 
-    def test_predict_pushes_early_after_30_rows(self):
+    def test_predict_pushes_early_at_10_and_30_rows(self):
         self.predict_setup(45)
         pushed = []
         slot = datetime(2026, 12, 11, 18, 30, tzinfo=KST)
@@ -703,7 +703,7 @@ class CollectTest(unittest.TestCase):
             doc = self.read("live/predict.json")
             pushed.append((len(self.read("predict/2026-12-11/18-30.json")["rows"]), doc is not None))
         run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs, checkpoint=early)
-        self.assertEqual(pushed, [(30, True)])
+        self.assertEqual(pushed, [(10, True), (30, True)])
         doc = self.read("predict/2026-12-11/18-30.json")
         self.assertTrue(doc["complete"])
         self.assertEqual(len(doc["rows"]), 45)
