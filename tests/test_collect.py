@@ -908,7 +908,7 @@ class CollectTest(unittest.TestCase):
         self.assertIn("top_five", res["done"])
         self.assertIsNone(self.site("melon_top_five").get("last_error"))
         self.assertEqual(self.site("melon_top_five")["consecutive_failures"], 0)
-        got = self.read("five_top/2026-12-10/18.json")
+        got = self.read("five_top/2026-12-10/19.json")
         self.assertEqual(got["chart"], "melon_top_five")
         self.assertEqual(got["slot"], "2026-12-10T18:45+09:00")
         c = self.net.calls

@@ -5,6 +5,7 @@ import unittest
 from datetime import date, datetime
 from unittest import mock
 
+from collector.sources import ParseError
 from collector.store import Store
 from collector.timeutil import KST
 
@@ -126,32 +127,36 @@ class StoreTest(unittest.TestCase):
                     "top3/2026-01-01.json", "reports/x/notes.json"):
             self.assertTrue(os.path.exists(self.p(rel)), rel)
 
-    def _top_five(self, n):
-        return {"chart": "melon_top_five",
+    def _top_five(self, n, five_time="21"):
+        return {"chart": "melon_top_five", "five_time": five_time,
                 "songs": [{"rank": 1, "song_id": "1", "score": 1.0, "points": [1.0] * n}]}
 
-    def test_top_five_overwrites_same_hour(self):
-        a = datetime(2026, 12, 10, 18, 40, tzinfo=KST)
-        b = datetime(2026, 12, 10, 18, 45, tzinfo=KST)
-        self.store.save_top_five(a, self._top_five(8))
-        self.store.save_top_five(b, self._top_five(9))
-        self.assertEqual(os.listdir(self.p("five_top", "2026-12-10")), ["18.json"])
-        got = self.store.read_json("five_top/2026-12-10/18.json", None)
-        self.assertEqual(got["slot"], "2026-12-10T18:45+09:00")
-        self.assertEqual(len(got["songs"][0]["points"]), 9)
+    def test_top_five_file_by_five_time(self):
+        self.store.save_top_five(datetime(2026, 12, 11, 20, 5, tzinfo=KST), self._top_five(3, "21"))
+        got = self.store.read_json("five_top/2026-12-11/21.json", None)
+        self.assertEqual(got["slot"], "2026-12-11T20:05+09:00")
+        self.assertEqual(os.listdir(self.p("five_top", "2026-12-11")), ["21.json"])
 
-    def test_top_five_full_hour_at_00_goes_to_previous_hour(self):
-        self.store.save_top_five(datetime(2026, 12, 10, 19, 0, tzinfo=KST), self._top_five(12))
-        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-10", "18.json")))
-        self.assertFalse(os.path.exists(self.p("five_top", "2026-12-10", "19.json")))
+    def test_top_five_five_time_next_day(self):
+        self.store.save_top_five(datetime(2026, 12, 11, 23, 55, tzinfo=KST), self._top_five(12, "0"))
+        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-12", "00.json")))
+        self.assertFalse(os.path.exists(self.p("five_top", "2026-12-11")))
 
-    def test_top_five_few_points_at_00_stays_in_hour(self):
-        self.store.save_top_five(datetime(2026, 12, 10, 19, 0, tzinfo=KST), self._top_five(1))
-        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-10", "19.json")))
+    def test_top_five_overwrites_same_cycle(self):
+        a = datetime(2026, 12, 11, 20, 5, tzinfo=KST)
+        b = datetime(2026, 12, 11, 20, 10, tzinfo=KST)
+        self.store.save_top_five(a, self._top_five(3, "21"))
+        self.store.save_top_five(b, self._top_five(4, "21"))
+        self.assertEqual(os.listdir(self.p("five_top", "2026-12-11")), ["21.json"])
+        got = self.store.read_json("five_top/2026-12-11/21.json", None)
+        self.assertEqual(got["slot"], "2026-12-11T20:10+09:00")
+        self.assertEqual(len(got["songs"][0]["points"]), 4)
 
-    def test_top_five_full_hour_at_midnight_goes_to_previous_day(self):
-        self.store.save_top_five(datetime(2026, 12, 11, 0, 0, tzinfo=KST), self._top_five(12))
-        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-10", "23.json")))
+    def test_top_five_bad_five_time_raises(self):
+        for bad in (None, "", "abc", "24", "-1"):
+            with self.assertRaises(ParseError, msg=repr(bad)):
+                self.store.save_top_five(datetime(2026, 12, 11, 20, 5, tzinfo=KST), self._top_five(3, bad))
+        self.assertFalse(os.path.exists(self.p("five_top")))
 
     def test_prune_removes_old_five_top_days(self):
         for rel in ("five_top/2026-11-09/10.json", "five_top/2026-11-09/11.json",

@@ -6,6 +6,7 @@ import shutil
 import tempfile
 from datetime import date, datetime, timedelta
 
+from .sources import ParseError
 from .timeutil import KST, fmt
 
 _DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$")
@@ -156,12 +157,17 @@ class Store:
         return os.path.exists(self._path(f"users/{dt:%Y-%m-%d}/{dt:%H}.json"))
 
     def save_top_five(self, slot: datetime, f: dict) -> None:
-        """TOP100 5분 그래프. 한 시간 동안 점이 늘어나므로 같은 시간 파일을 덮어쓴다(마지막이 그 시간 전체).
-        정각 구간에 점이 12개 이상이면 직전 시간의 완성본이라 직전 시 파일에 쓴다."""
+        """TOP100 5분 그래프. 파일 시 = FIVETIME(점들이 향하는 다음 정각, 0~23). 같은 주기 안에서는 점이 늘어나므로 덮어쓴다.
+        구간 날짜 기준이되 FIVETIME 시가 구간 시보다 작으면(예: 23:55 구간에 "0") 다음 날 파일이다."""
+        try:
+            hour = int(f["five_time"])
+        except (KeyError, TypeError, ValueError):
+            hour = -1
+        if not 0 <= hour <= 23:
+            raise ParseError(f"save_top_five: FIVETIME을 0~23 정수로 읽을 수 없음: {f.get('five_time')!r}")
         dt = slot.astimezone(KST)
-        if dt.minute == 0 and len(f["songs"][0]["points"]) >= 12:
-            dt -= timedelta(hours=1)
-        self.write_json(f"five_top/{dt:%Y-%m-%d}/{dt:%H}.json", {**f, "slot": fmt(slot)})
+        day = dt.date() + timedelta(days=1) if hour < dt.hour else dt.date()
+        self.write_json(f"five_top/{day:%Y-%m-%d}/{hour:02d}.json", {**f, "slot": fmt(slot)})
 
     def save_predict(self, slot: datetime, doc: dict) -> None:
         """30·40·50분 TOP100 예측·감상자 수. 같은 구간 파일을 덮어쓴다(중간 저장 → 최종). rows는 순위 순."""

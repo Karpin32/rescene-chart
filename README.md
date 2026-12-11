@@ -67,7 +67,7 @@ data/
   hour_graph/YYYY-MM-DD/HH.json      멜론 HOT100 시간 그래프
   users/YYYY-MM-DD/HH.json  멜론 실시간 차트 1~3위 24시간 이용자수·성비·연령대·시간 그래프 (계속 보관)
   five/YYYY-MM-DD.json     멜론 HOT100 5분 그래프
-  five_top/YYYY-MM-DD/HH.json  멜론 TOP100 5분 그래프 (30일)
+  five_top/YYYY-MM-DD/HH.json  멜론 TOP100 5분 그래프, 파일 시 = FIVETIME(다음 정각) 기준 (30일)
   predict/YYYY-MM-DD/HH-MM.json  30·40·50분 TOP100 예측·감상자 수 (30일, 이후 :50만)
   reports/<곡 번호>/YYYY-MM-DD.json  멜론 곡별 리포트 (10분)
   top3/YYYY-MM-DD.json     TOP3 곡 리포트

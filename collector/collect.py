@@ -330,9 +330,9 @@ class _Run:
     # ---- TOP100 5분 그래프 ----
     def top_five(self) -> None:
         f = melon.parse_top_five(self.client.get_json(melon.TOP_FIVE))
+        self.store.save_top_five(self.slot, f)
         self.status.ok("melon")
         self.status.ok("melon_top_five")
-        self.store.save_top_five(self.slot, f)
         self.res["done"].append("top_five")
 
     # ---- 곡별 리포트 ----
