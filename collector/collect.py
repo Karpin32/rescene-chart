@@ -266,7 +266,9 @@ class _Run:
             self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
         if rows:
             rows.sort(key=lambda r: r["rank"])
-            self.store.append_top3(self.slot, rows)
+            # 파일 날짜도 행의 기준 시각으로 정한다 (자정 직후 전날 기준 값이 다른 날 파일에 중복되지 않게)
+            for day in sorted({r["slot"][:10] for r in rows}):
+                self.store.append_top3(_kst(day + "T00:00+09:00"), [r for r in rows if r["slot"][:10] == day])
             self.fresh["top3"] = [{"rank": r["rank"], "song_id": r["song_id"], "title": r["title"],
                                    "artist": r["artist"], "listeners": r["listeners"], "time": r["slot"]}
                                   for r in rows]
@@ -297,7 +299,9 @@ class _Run:
         self.status.ok("melon")
         self.status.ok("melon_reports")
         self.store.append_report(r, self.slot)
-        now = fmt(self.slot)
+        # 기록 시각은 구간 시각이 아니라 응답의 기준 시각이다. 기준 시각이 안 바뀐 응답을
+        # 새 구간 값으로 남기지 않고, 같은 기준 시각 값은 저장소의 중복 방지 키로 한 번만 남는다.
+        now = r["recent_time"]
         pred = r["prediction"]["rank"] if r["prediction"] else None
         key = t.get("key")
         if t["reason"] in ("rescene", "both") and key:

@@ -229,6 +229,28 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(latest["songs"]["with"]["listeners"]["value"], 2004)
         self.assertEqual(len(latest["top3"]), 3)
 
+    def test_report_records_use_response_time_not_slot(self):
+        self.run_at(22, 0)
+
+        def pred(d):
+            d["response"]["RECENTTIME"] = "22:30"
+        self.net.bodies[("report", "603712834")] = edit_json("melon_report_predicted.json", pred)  # With
+        self.net.bodies["report"] = report_body("22:30")
+        self.run_at(22, 30)
+        self.run_at(22, 40)  # :40 구간인데 응답은 아직 :30 기준
+        recs = self.read("songs/with/2026-12.json")
+        for typ in ("listeners", "prediction"):
+            times = [r["time"] for r in recs if r["type"] == typ]
+            self.assertEqual(times.count("2026-12-10T22:30+09:00"), 1, typ)
+            self.assertNotIn("2026-12-10T22:40+09:00", times, typ)
+        top3 = self.read("top3/2026-12-10.json")
+        self.assertEqual(len([r for r in top3 if r["slot"] == "2026-12-10T22:30+09:00"]), 3)
+        self.assertFalse(any(r["slot"] == "2026-12-10T22:40+09:00" for r in top3))
+        latest = self.read("latest.json")
+        self.assertEqual(latest["songs"]["with"]["listeners"]["time"], "2026-12-10T22:30+09:00")
+        self.assertEqual(latest["songs"]["with"]["prediction"]["time"], "2026-12-10T22:30+09:00")
+        self.assertEqual({r["time"] for r in latest["top3"]}, {"2026-12-10T22:30+09:00"})
+
     def test_report_time_after_midnight_uses_previous_day(self):
         self.net.bodies = Seq(fixtures(day="2026.12.11", hour="00:00"))
 
@@ -238,6 +260,9 @@ class CollectTest(unittest.TestCase):
         self.run_at(0, 0, day=11)
         rep = self.read("reports/603712834/2026-12-11.json")
         self.assertEqual(rep[0]["recent_time"], "2026-12-10T23:50+09:00")
+        top3 = self.read("top3/2026-12-10.json")  # 전날 기준 값은 전날 파일에
+        self.assertEqual({r["slot"] for r in top3}, {"2026-12-10T23:50+09:00"})
+        self.assertFalse(self.exists("top3/2026-12-11.json"))
 
     def test_report_block_stops_further_melon_requests(self):
         self.run_at(22, 0)
