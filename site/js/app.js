@@ -1,5 +1,7 @@
 import { clock } from "./lib/format.js";
-import { DATA_BASE } from "./config.js";
+import { DATA_BASE, DEFAULT_POLL_MS, RAW_POLL_MS } from "./config.js";
+import { createStore } from "./data.js";
+import { statusLevel, sourceRows } from "./lib/status.js";
 
 const ROUTES = {
   "/": { key: "main", title: "메인" },
@@ -9,9 +11,11 @@ const ROUTES = {
   "/users": { key: "users", title: "이용자" },
 };
 
-const store = {}; // Task 5의 데이터 저장소 자리
+const isLocal = DATA_BASE.startsWith("/");
+const store = createStore({ base: DATA_BASE, pollMs: isLocal ? DEFAULT_POLL_MS : RAW_POLL_MS });
 const view = document.getElementById("view");
 let current = null;
+let seq = 0; // 마지막 화면 요청만 반영하려는 번호
 
 async function show() {
   const path = location.hash.replace(/^#/, "") || "/";
@@ -26,7 +30,22 @@ async function show() {
   }
   document.title = route.key === "main" ? "리센느 차트" : `${route.title} · 리센느 차트`;
   closeMore();
-  const mod = await import(`./tabs/${route.key}.js`);
+  const my = ++seq;
+  let mod;
+  try {
+    mod = await import(`./tabs/${route.key}.js`);
+  } catch (e) {
+    if (my !== seq) return;
+    console.warn("화면 불러오기 실패", e);
+    current = null;
+    view.replaceChildren();
+    const p = document.createElement("p");
+    p.className = "placeholder";
+    p.textContent = "화면을 불러오지 못했습니다";
+    view.appendChild(p);
+    return;
+  }
+  if (my !== seq) return; // 그 사이 다른 탭으로 바뀌었다
   current = mod;
   view.replaceChildren();
   mod.mount(view, store);
@@ -77,15 +96,70 @@ document.addEventListener("click", (e) => {
   if (!moreSheet.hidden && !moreSheet.contains(e.target)) closeMore();
 });
 
-// 하단 안내 문구: latest.json의 notice가 있으면 바꾼다. 실패하면 기본 문구를 둔다.
-fetch(DATA_BASE + "latest.json", { cache: "no-store" })
-  .then((r) => (r.ok ? r.json() : null))
-  .then((j) => {
-    if (j && typeof j.notice === "string" && j.notice) {
-      document.getElementById("notice").textContent = j.notice;
-    }
-  })
-  .catch(() => {});
+// 상태 점과 창
+const dot = document.getElementById("status-dot");
+const noticeEl = document.getElementById("notice");
+const defaultNotice = noticeEl.textContent;
+let pop = null;
+
+function paintStatus() {
+  const latest = store.get("latest.json");
+  const s = statusLevel(latest, new Date());
+  if (dot.dataset.state !== s.level) dot.dataset.state = s.level;
+  if (dot.title !== s.reason) dot.title = s.reason;
+  if (pop) paintPop(latest, s);
+}
+
+function paintPop(latest, s) {
+  pop.replaceChildren();
+  const h = document.createElement("h2");
+  h.textContent = s.reason;
+  const sub = document.createElement("div");
+  sub.className = "sub";
+  sub.textContent = latest && latest.updated_at ? `마지막 갱신 ${latest.updated_at.replace("T", " ").replace(/\+.*$/, "")}` : "마지막 갱신 없음";
+  const ul = document.createElement("ul");
+  for (const r of sourceRows(latest)) {
+    const li = document.createElement("li");
+    const d = document.createElement("span");
+    d.className = "dot";
+    d.dataset.s = r.status;
+    const name = document.createElement("span");
+    name.textContent = r.label;
+    const last = document.createElement("span");
+    last.className = "last";
+    last.textContent = r.last;
+    li.append(d, name, last);
+    ul.appendChild(li);
+  }
+  pop.append(h, sub, ul);
+}
+
+function closePop() {
+  if (pop) { pop.remove(); pop = null; }
+}
+dot.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (pop) { closePop(); return; }
+  pop = document.createElement("div");
+  pop.className = "status-pop";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", "수집 상태");
+  pop.addEventListener("click", (ev) => ev.stopPropagation());
+  document.body.appendChild(pop);
+  paintStatus();
+});
+document.addEventListener("click", closePop);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
+
+store.on(() => {
+  const latest = store.get("latest.json");
+  noticeEl.textContent = latest && typeof latest.notice === "string" && latest.notice ? latest.notice : defaultNotice;
+  paintStatus();
+  if (current && typeof current.update === "function") current.update(store);
+});
+setInterval(paintStatus, 10000); // 시간 때문에 바뀌는 상태(정각 대기, 수집 지연)
+paintStatus();
+store.start();
 
 window.addEventListener("hashchange", show);
 show();

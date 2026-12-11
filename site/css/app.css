@@ -52,6 +52,19 @@ a { color: inherit; text-decoration: none; }
 }
 .status-dot[data-state="ok"] { background: var(--ok); }
 .status-dot[data-state="bad"] { background: var(--bad); }
+.status-pop {
+  position: fixed; top: 48px; right: 24px; z-index: 20; min-width: 240px; max-width: calc(100vw - 24px);
+  padding: 12px 14px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); font-size: 13px;
+}
+.status-pop h2 { font-size: 14px; margin: 0 0 6px; }
+.status-pop .sub { color: var(--text-dim); margin-bottom: 8px; }
+.status-pop ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.status-pop li { display: flex; align-items: center; gap: 8px; }
+.status-pop li .last { margin-left: auto; color: var(--text-dim); }
+.status-pop .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.status-pop .dot[data-s="delayed"] { background: var(--wait); }
+.status-pop .dot[data-s="blocked"] { background: var(--bad); }
 .view { flex: 1; padding: 16px 32px 24px; }
 .view > h1 { font-size: 22px; margin: 8px 0 16px; }
 
