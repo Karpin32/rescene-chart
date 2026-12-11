@@ -1,4 +1,5 @@
 // 리센느 탭용 순수 함수. 화면(DOM)을 만지지 않는다.
+import { kstParts } from "./format.js";
 
 // [실시간 키, 일간 키, 이름표]
 export const PLATFORM_COLUMNS = [
@@ -86,4 +87,18 @@ export function neighborGap(top100, songId) {
     return { title: o.title || "", gap: Math.abs(entries[i].listeners - o.listeners) };
   };
   return { above: side(entries[i - 1]), below: side(entries[i + 1]) };
+}
+
+// 시작 달부터 이번 달까지(KST) 모든 달 "YYYY-MM"을 차례로.
+export function recentMonths(now, days) {
+  const to = kstParts(now);
+  const from = kstParts(new Date(now.getTime() - days * 24 * 3600000));
+  const out = [];
+  let y = from.y;
+  let m = from.mo;
+  while (y < to.y || (y === to.y && m <= to.mo)) {
+    out.push(`${y}-${String(m).padStart(2, "0")}`);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
 }

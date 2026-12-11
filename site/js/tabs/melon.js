@@ -52,6 +52,10 @@ export function mount(el0, store) {
   date.value = now.date;
   date.max = now.date;
   date.setAttribute("aria-label", "지난 날짜");
+  // 자정을 넘겨 열어 둔 화면에서도 새 날짜를 고를 수 있게, 만지기 전에 max를 오늘(KST)로 갱신한다.
+  const refreshMax = () => { date.max = nowKst().date; };
+  date.addEventListener("focus", refreshMax);
+  date.addEventListener("pointerdown", refreshMax);
   const hour = el("select");
   hour.setAttribute("aria-label", "지난 시각");
   for (let h = 0; h < 24; h++) hour.add(new Option(`${two(h)}시`, String(h)));

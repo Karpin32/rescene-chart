@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLATFORM_COLUMNS, entryCount, trend, peakAndStreak, neighborGap } from "../js/lib/songstats.js";
+import { PLATFORM_COLUMNS, entryCount, trend, peakAndStreak, neighborGap, recentMonths } from "../js/lib/songstats.js";
 
 const R = (rank) => ({ rank, rank_change: 0, rank_time: "2026-12-11T23:00+09:00" });
 const empty = () => Object.fromEntries(PLATFORM_COLUMNS.flatMap(([a, b]) => [a, b].filter(Boolean)).map((k) => [k, null]));
@@ -86,4 +86,12 @@ test("neighborGap: 위 곡 감상자가 null이면 그쪽만 null", () => {
 test("neighborGap: 없는 곡이면 둘 다 null", () => {
   assert.deepEqual(neighborGap(top, "zz"), { above: null, below: null });
   assert.deepEqual(neighborGap(null, "a"), { above: null, below: null });
+});
+
+test("recentMonths: 시작 달부터 이번 달까지 모든 달", () => {
+  const t = (s, days) => recentMonths(new Date(s), days);
+  assert.deepEqual(t("2026-03-01T03:00:00+09:00", 30), ["2026-01", "2026-02", "2026-03"]);
+  assert.deepEqual(t("2026-01-31T12:00:00+09:00", 40), ["2025-12", "2026-01"]);
+  assert.deepEqual(t("2026-01-15T12:00:00+09:00", 7), ["2026-01"]);
+  assert.deepEqual(t("2026-02-10T12:00:00+09:00", 90), ["2025-11", "2025-12", "2026-01", "2026-02"]);
 });

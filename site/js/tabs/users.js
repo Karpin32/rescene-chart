@@ -99,14 +99,18 @@ function summaryCard(doc) {
   card.append(g);
   const changes = dayChange(doc.by_rank);
   if (changes.length) {
-    card.append(el("h3", "gap-sub", "어제 같은 시각 대비"));
-    const list = el("div", "gap-list");
-    for (const c of changes) {
-      const d = el("div", "gap-item");
-      d.append(el("span", "gap-label", c.rank + "위"), el("strong", "chg " + c.dir, c.diff), el("span", "chg " + c.dir, c.pct));
-      list.append(d);
+    if (changes.every((c) => !c.diff)) {
+      card.append(el("p", "gap-sub", "어제 기록 없음"));
+    } else {
+      card.append(el("h3", "gap-sub", "어제 같은 시각 대비"));
+      const list = el("div", "gap-list");
+      for (const c of changes) {
+        const d = el("div", "gap-item");
+        d.append(el("span", "gap-label", c.rank + "위"), el("strong", "chg " + c.dir, c.diff || "-"), el("span", "chg " + c.dir, c.pct));
+        list.append(d);
+      }
+      card.append(list);
     }
-    card.append(list);
   }
   return card;
 }

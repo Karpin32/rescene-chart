@@ -1,7 +1,7 @@
 // 리센느 탭: 플랫폼 진입 현황, 곡 × 플랫폼 순위표, 곡 상세 패널.
 import { renderTable, lineChart } from "../ui.js";
 import { num, rankChange, kstParts, basis } from "../lib/format.js";
-import { PLATFORM_COLUMNS, entryCount, trend, peakAndStreak, neighborGap } from "../lib/songstats.js";
+import { PLATFORM_COLUMNS, entryCount, trend, peakAndStreak, neighborGap, recentMonths } from "../lib/songstats.js";
 
 const two = (n) => String(n).padStart(2, "0");
 const HOUR = 3600000;
@@ -34,7 +34,6 @@ function el(tag, cls, text) {
 }
 
 const songPath = (key, ym) => `songs/${encodeURIComponent(key)}/${ym}.json`;
-const ymOf = (t) => `${t.y}-${two(t.mo)}`;
 
 // ---- 표 ----
 
@@ -283,17 +282,12 @@ function paintPeriod() {
   for (const b of ctx.periodBox.children) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === ctx.det.days));
 }
 
-function months(now, days) {
-  const cur = ymOf(kstParts(now));
-  const from = ymOf(kstParts(new Date(now.getTime() - days * 24 * HOUR)));
-  return from === cur ? [cur] : [from, cur];
-}
 
 async function loadRecords(key, refresh = false) {
   const c = ctx;
   const my = c.seq;
   const now = new Date();
-  const list = months(now, c.det.days);
+  const list = recentMonths(now, c.det.days);
   const docs = await Promise.all(list.map((ym) => c.store.load(songPath(key, ym), { refresh })));
   if (ctx !== c || my !== c.seq) return;
   c.det.records = docs.flatMap((d) => (Array.isArray(d) ? d : []));
