@@ -1,5 +1,6 @@
 // 리센느 탭: 플랫폼 진입 현황, 곡 × 플랫폼 순위표, 곡 상세 패널.
-import { renderTable, lineChart } from "../ui.js";
+import { renderTable, lineChart, albumImg } from "../ui.js";
+import { fiveHour, fiveDates } from "../lib/melonview.js";
 import { num, rankChange, kstParts, basis } from "../lib/format.js";
 import { PLATFORM_COLUMNS, entryCount, trend, peakAndStreak, neighborGap, recentMonths } from "../lib/songstats.js";
 
@@ -187,8 +188,16 @@ export function mount(el0, store, param) {
   const tableBox = el("div", "table-wrap rescene-table");
   tcard.append(th, tableBox);
 
+  const fcard = el("section", "card melon-card five-card");
+  const fh = el("div", "card-head");
+  const fiveBasis = el("span", "basis", "");
+  fh.append(el("h2", null, "HOT100 5분"), fiveBasis);
+  const fiveGraph = el("div", "graph-box");
+  const fiveTable = el("div", "table-wrap five-table");
+  fcard.append(fh, fiveGraph, fiveTable);
+
   const main = el("div", "rescene-main");
-  main.append(entry, tcard);
+  main.append(entry, tcard, fcard);
 
   const backdrop = el("div", "detail-backdrop");
   backdrop.hidden = true;
@@ -199,7 +208,8 @@ export function mount(el0, store, param) {
   layout.append(main, panel);
   el0.append(h1, layout, backdrop);
 
-  ctx = { store, entryBox, tableBox, layout, panel, backdrop, key: null, det: null, seq: 0 };
+  ctx = { store, entryBox, tableBox, layout, panel, backdrop, key: null, det: null, seq: 0,
+    five: { basis: fiveBasis, graph: fiveGraph, table: fiveTable, chart: null, at: null, data: null, seq: 0 } };
   const c = ctx;
   backdrop.addEventListener("click", () => closeDetail());
   c.tableBox.addEventListener("click", (e) => {
@@ -209,6 +219,7 @@ export function mount(el0, store, param) {
   });
   paintEntry();
   paintTable();
+  loadFive();
   open(param || null);
 }
 
@@ -217,6 +228,7 @@ export function update(store) {
   ctx.store = store;
   paintEntry();
   paintTable();
+  loadFive();
   // 갱신 시각의 "시"가 바뀌면 기록과 리포트를 다시 받는다.
   const latestDoc = store.get("latest.json");
   const hour = latestDoc && typeof latestDoc.updated_at === "string" ? latestDoc.updated_at.slice(0, 13) : null;
@@ -522,4 +534,92 @@ function paintGraph() {
     ],
     data: [t.times, t.ranks],
   });
+}
+
+// ---- HOT100 5분 ----
+
+// live/top100.json의 5분 기록 시각이 바뀌었을 때만 five/<날짜>.json을 다시 받는다.
+async function loadFive() {
+  const c = ctx;
+  if (!c) return;
+  const f = c.five;
+  const top = c.store.get("live/top100.json");
+  const at = top && top.hot100_five && top.hot100_five.rank_time ? top.hot100_five.rank_time : (f.at || "first");
+  if (at === f.at) return;
+  f.at = at;
+  const seq = ++f.seq;
+  const docs = await Promise.all(fiveDates(new Date()).map((d) => c.store.load(`five/${d}.json`, { refresh: true })));
+  if (c !== ctx || seq !== f.seq) return;
+  const list = docs.flatMap((d) => (Array.isArray(d) ? d : []));
+  f.data = fiveHour(list);
+  paintFive();
+}
+
+const RS_COLORS = ["--accent", "#e0408a", "#f59e0b", "#14b8a6"];
+const fmt5 = (v) => (v == null ? "-" : v.toFixed(5));
+
+function paintFive() {
+  const c = ctx;
+  const f = c.five;
+  const d = f.data;
+  if (f.chart) { f.chart.destroy(); f.chart = null; }
+  if (!d || !d.rows.length) {
+    f.basis.textContent = "";
+    f.graph.replaceChildren(el("p", "placeholder", "아직 받은 5분 기록이 없습니다"));
+    f.table.replaceChildren();
+    return;
+  }
+  const t = kstParts(new Date(Date.parse(d.time)));
+  f.basis.textContent = `${d.hour}시 · ${two(t.h)}:${two(t.mi)} 기준`;
+  // 그래프: 리센느 곡은 굵은 색 선, 나머지는 흐린 회색 선
+  let ri = 0;
+  const colors = new Map();
+  for (const r of d.rows) if (r.rescene) {
+    const k = RS_COLORS[ri++ % RS_COLORS.length];
+    colors.set(r.song_id, k.startsWith("--") ? cssVar(k, "#6d28d9") : k);
+  }
+  const dim = cssVar("--text-dim", "#5b5670");
+  const line = cssVar("--line", "#dcd9ea");
+  f.graph.replaceChildren();
+  f.chart = lineChart(f.graph, {
+    legend: { show: false },
+    cursor: { drag: { x: false, y: false } },
+    scales: { x: { time: false } },
+    axes: [
+      { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line }, values: (u, v) => v.map((n) => (Number.isInteger(n) && n % 15 === 0 ? `${two((d.hour + Math.floor(n / 60)) % 24)}:${two(n % 60)}` : "")) },
+      { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line } },
+    ],
+    series: [
+      { label: "분" },
+      ...d.rows.map((r) => ({
+        label: r.title,
+        stroke: r.rescene ? colors.get(r.song_id) : "rgba(140, 140, 160, 0.45)",
+        width: r.rescene ? 3 : 1.2,
+        spanGaps: false,
+        points: { show: r.rescene, size: 5 },
+      })),
+    ],
+    data: [d.cols, ...d.rows.map((r) => r.values)],
+  });
+  // 표: 그 시간 5위 안에 든 적 있는 곡 전부. 리센느 곡은 진하게, 나머지는 흐리게.
+  const art = new Map();
+  const top = c.store.get("live/top100.json");
+  if (top && Array.isArray(top.entries)) for (const e of top.entries) art.set(String(e.song_id), e.album_img);
+  const last = d.cols.length - 1;
+  const cols = [
+    { label: "", cls: "c-dot", render: (r) => { const s = el("span", "five-dot"); s.style.background = r.rescene ? colors.get(r.song_id) : "rgba(140, 140, 160, 0.6)"; return s; } },
+    { label: "순위", cls: "c-rank", render: (r) => (r.rank == null ? "-" : String(r.rank)) },
+    { label: "곡", cls: "c-five-song", render: (r) => {
+      const box = el("div", "five-song");
+      const info = el("div");
+      info.append(el("div", "song-title", r.title), el("div", "song-artist", r.artist));
+      box.append(albumImg(art.get(r.song_id), r.title), info);
+      return box;
+    } },
+    ...d.cols.map((m, i) => ({ label: `${m}분`, cls: "num c-min" + (i === last ? " c-last" : ""), render: (r) => fmt5(r.values[i]) })),
+  ];
+  const atEnd = !f.table.firstChild || f.table.scrollLeft + f.table.clientWidth >= f.table.scrollWidth - 4;
+  renderTable(f.table, cols, d.rows, { key: (r) => r.song_id, rowClass: (r) => (r.rescene ? "five-rs" : "five-dim") });
+  // 화면이 좁으면 가장 최근 칸이 보이게 오른쪽 끝으로 민다(사용자가 옮겨 둔 위치는 그대로 둔다).
+  if (atEnd) f.table.scrollLeft = f.table.scrollWidth;
 }

@@ -170,3 +170,26 @@
 .rescene-table th.th-group { font-size: 18px; font-weight: 700; color: var(--text); }
 .rescene-table th.th-sub { font-size: 15px; }
 .th-icon { width: 20px; height: 20px; border-radius: 5px; vertical-align: -4px; margin-right: 6px; object-fit: contain; }
+
+/* 리센느 탭 HOT100 5분 */
+.five-card .graph-box { margin-bottom: 12px; }
+.five-table { font-size: 14px; }
+.five-table .c-min { white-space: nowrap; }
+.five-table td.c-last { font-weight: 700; }
+.five-table th.c-last { color: var(--text); }
+.five-table .c-dot { width: 14px; padding-right: 0; }
+.five-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.five-song { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.five-song .art { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; flex: none; }
+.five-table tr.five-rs { background: var(--accent-soft); }
+.five-table tr.five-dim td { opacity: 0.5; }
+.five-song > div { min-width: 0; max-width: 170px; }
+.five-song .song-title, .five-song .song-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 899px) {
+  .five-table td.c-five-song, .five-table th.c-five-song { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+  .five-table tr.five-rs td.c-five-song { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); }
+  .five-song > div { max-width: 110px; }
+  .five-song .art { width: 30px; height: 30px; }
+}
+.five-table tr.five-dim td.c-five-song { opacity: 1; }
+.five-table tr.five-dim td.c-five-song .five-song { opacity: 0.5; }

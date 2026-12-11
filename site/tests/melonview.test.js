@@ -54,3 +54,53 @@ test("fiveSeries", () => {
   assert.equal(r.series[0].rescene, false);
   assert.deepEqual(fiveSeries(null), { labels: [], series: [] });
 });
+
+import { fiveHour, fiveDates } from "../js/lib/melonview.js";
+
+const snap = (t, songs) => ({ chart: "melon_hot100_5min", rank_time: t, songs });
+
+test("fiveHour: 한 시간 안에 5위 안에 들었던 곡을 모두 모은다", () => {
+  const list = [
+    // 00:00 기록은 앞 시간(23시)의 마지막 그림이다
+    snap("2026-12-12T00:00+09:00", [{ rank: 1, song_id: "old", title: "어제", points: [null, 0.0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3] }]),
+    snap("2026-12-12T00:05+09:00", [
+      { rank: 1, song_id: "z", title: "ZOOM", artist: "하데스", points: [0.0, 9.9] },
+      { rank: 2, song_id: "w", title: "With", artist: "RESCENE (리센느)", points: [null, 0.0] },
+    ]),
+    snap("2026-12-12T00:10+09:00", [
+      { rank: 1, song_id: "w", title: "With", artist: "RESCENE (리센느)", points: [null, 0.0, 5.1] },
+      { rank: 2, song_id: "n", title: "새곡", artist: "다른", points: [null, null, 4.0] },
+    ]),
+  ];
+  const r = fiveHour(list);
+  assert.equal(r.hour, 0);
+  assert.equal(r.time, "2026-12-12T00:10+09:00");
+  assert.deepEqual(r.cols, [0, 5, 10]);
+  assert.deepEqual(r.rows.map((x) => [x.song_id, x.rank]), [["w", 1], ["n", 2], ["z", null]]);
+  const w = r.rows[0];
+  assert.equal(w.rescene, true);
+  assert.deepEqual(w.values, [null, null, 5.1]); // 0.0은 진입 표시라 값으로 치지 않는다
+  assert.deepEqual(r.rows[2].values, [null, 9.9, null]); // 빠진 곡은 마지막으로 본 값까지만
+  assert.equal(r.rows[2].rescene, false);
+});
+
+test("fiveHour: 정각 기록은 앞 시간에 붙는다", () => {
+  const r = fiveHour([
+    snap("2026-12-11T23:55+09:00", [{ rank: 1, song_id: "a", title: "가", points: [0.0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2] }]),
+    snap("2026-12-12T00:00+09:00", [{ rank: 1, song_id: "a", title: "가", points: [0.0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2.5] }]),
+  ]);
+  assert.equal(r.hour, 23);
+  assert.equal(r.cols.length, 13);
+  assert.equal(r.cols[12], 60);
+  assert.equal(r.rows[0].values[12], 2.5);
+});
+
+test("fiveHour: 빈 입력", () => {
+  assert.equal(fiveHour([]), null);
+  assert.equal(fiveHour(null), null);
+});
+
+test("fiveDates: 정각~5분 전에는 어제 파일도 필요", () => {
+  assert.deepEqual(fiveDates(new Date("2026-12-11T15:02:00Z")), ["2026-12-11", "2026-12-12"]);
+  assert.deepEqual(fiveDates(new Date("2026-12-11T15:30:00Z")), ["2026-12-12"]);
+});
