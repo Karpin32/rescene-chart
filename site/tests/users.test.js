@@ -79,3 +79,20 @@ test("periodText", () => {
   assert.equal(periodText(hours), "12.10 21시 ~ 12.11 21시");
   assert.equal(periodText([]), "");
 });
+
+import { periodDays, bigArt } from "../js/lib/users.js";
+
+test("periodDays: 첫날~끝날을 요일과 함께", () => {
+  const hours = [{ time: "2026-12-12T01:00+09:00" }, { time: "2026-12-11T18:00+09:00" }, { time: "2026-12-11T01:00+09:00" }];
+  assert.equal(periodDays(hours), "2026.12.11(금) ~ 2026.12.12(토)");
+  assert.equal(periodDays([{ time: "2026-12-11T05:00+09:00" }, { time: "2026-12-11T01:00+09:00" }]), "2026.12.11(금)");
+  assert.equal(periodDays([]), "");
+  assert.equal(periodDays(null), "");
+});
+
+test("bigArt: 멜론 작은 앨범 이미지를 큰 크기로", () => {
+  assert.equal(bigArt("https://cdnimg.melon.co.kr/a_500.jpg/melon/resize/144/optimize/90"),
+    "https://cdnimg.melon.co.kr/a_500.jpg/melon/resize/500/optimize/90");
+  assert.equal(bigArt("https://x/y.jpg"), "https://x/y.jpg");
+  assert.equal(bigArt(null), null);
+});

@@ -2,7 +2,7 @@
 import { albumImg, renderTable } from "../ui.js";
 import { num, basis } from "../lib/format.js";
 import { isRescene } from "../lib/melonview.js";
-import { hourRows, gaps, dayChange, periodText } from "../lib/users.js";
+import { hourRows, gaps, dayChange, periodDays, bigArt } from "../lib/users.js";
 
 const AGES = ["10", "20", "30", "40", "50", "60"];
 let ctx = null;
@@ -71,16 +71,20 @@ function demographics(song) {
 
 function songCard(song) {
   const card = el("section", "card user-card" + (isRescene(song) ? " is-rescene" : ""));
+  // 머리: 앨범 그림 위에 곡 제목, 아래에 가수. 그 밑에 최고 이용자수와 기간.
+  const banner = el("div", "user-banner");
+  const art = bigArt(song.album_img);
+  if (art) banner.append(albumImg(art, song.title));
+  banner.append(el("span", "user-rank", song.rank + "위"), el("div", "user-banner-title", song.title || ""),
+    el("div", "user-banner-artist", song.artist || ""));
+  const peak = song.peak && isNum(song.peak.users) ? `최고 이용자수 : ${num(song.peak.users)}` : "최고 이용자수 : -";
+  const peakEl = el("div", "user-peak", peak);
+  peakEl.title = "기록을 시작한 뒤 가장 많았던 값";
   const head = el("div", "user-head");
-  const info = el("div", "user-info");
-  const rank = el("span", "user-rank", song.rank + "위");
-  const title = el("div", "song-title", song.title || "");
-  const artist = el("div", "song-artist", song.artist || "");
-  const peak = song.peak && isNum(song.peak.users) ? `최고 이용자수 ${num(song.peak.users)} (기록 시작 이후)` : "";
-  info.append(rank, title, artist, el("div", "user-peak", peak), el("div", "user-period", periodText(song.hours)));
-  head.append(albumImg(song.album_img, song.title), info);
+  head.append(banner, peakEl, el("div", "user-period", periodDays(song.hours)));
   const tableBox = el("div", "table-wrap");
-  renderTable(tableBox, COLUMNS, hourRows(song.hours), { rowClass: (r) => (r.dawn ? "row-dawn" : "") });
+  // 옛 시각이 위, 가장 최근 시각이 맨 아래
+  renderTable(tableBox, COLUMNS, hourRows(song.hours).reverse(), { rowClass: (r) => (r.dawn ? "row-dawn" : "") });
   card.append(head, tableBox, demographics(song));
   return card;
 }

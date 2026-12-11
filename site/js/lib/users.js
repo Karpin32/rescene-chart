@@ -60,3 +60,27 @@ export function periodText(hours) {
   const b = parts(hours[0].time);
   return a && b ? `${a.md} ${a.h}시 ~ ${b.md} ${b.h}시` : "";
 }
+
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+
+function dayText(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  if (!m) return null;
+  const w = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay();
+  return `${m[1]}.${m[2]}.${m[3]}(${WEEK[w]})`;
+}
+
+// hours(최신이 앞)의 첫날 ~ 끝날. 같은 날이면 하루만.
+export function periodDays(hours) {
+  if (!Array.isArray(hours) || !hours.length) return "";
+  const a = dayText(hours[hours.length - 1].time);
+  const b = dayText(hours[0].time);
+  if (!a || !b) return "";
+  return a === b ? a : `${a} ~ ${b}`;
+}
+
+// 멜론 앨범 이미지(144px로 줄인 주소)를 머리 그림용 500px 주소로. 모양이 다르면 그대로.
+export function bigArt(url) {
+  if (typeof url !== "string") return null;
+  return url.replace("/melon/resize/144/", "/melon/resize/500/");
+}
