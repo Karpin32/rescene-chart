@@ -2,7 +2,7 @@
 import html as htmllib
 import re
 
-from collector.sources import TABLE_SIZE, ParseError, wrap_errors
+from collector.sources import TABLE_SIZE, ParseError, check_table, wrap_errors
 from collector.timeutil import fmt, parse_melon_time
 
 # 주소·cpId·cpKey·appVer 값은 bunniesnu/melon-api (MIT)에서 가져왔다.
@@ -114,9 +114,7 @@ def parse_top100_html(html: str) -> dict:
             "title": htmllib.unescape(_TAG.sub("", title.group(1))).strip(),
             "artist": ", ".join(names), "artist_ids": ids,
             "rank_change": change, "is_new": is_new})
-    if len(entries) != TABLE_SIZE:
-        raise ParseError(f"TOP100 행 수 {len(entries)} != {TABLE_SIZE}")
-    return {"chart": "melon_top100", "rank_time": rank_time, "entries": entries}
+    return {"chart": "melon_top100", "rank_time": rank_time, "entries": check_table(entries)}
 
 
 # ---------- 실시간 / HOT100 ----------
@@ -148,7 +146,7 @@ def parse_song_list(data: dict, chart: str, list_key: str, day: str | None = Non
         entries.append({"rank": int(r["CURRANK"]), "song_id": str(r["SONGID"]),
                         "title": str(r["SONGNAME"]), "artist": artist,
                         "artist_ids": ids, "rank_change": change, "is_new": is_new})
-    return {"chart": chart, "rank_time": _rank_time(resp, "00:00", day), "entries": entries}
+    return {"chart": chart, "rank_time": _rank_time(resp, "00:00", day), "entries": check_table(entries)}
 
 
 def parse_daily(data: dict, day) -> dict:
@@ -212,6 +210,8 @@ def _split_prediction(rank_chart: dict, labels: list[str], values: dict):
     for i, v in points.items():
         if i != pi and merged.get(i) is None:
             merged[i] = v
+    if rank <= 0:  # 0이나 음수는 순위가 아니므로 예측 없음으로 본다
+        return None, pi, merged
     return {"label": "예측", "rank": rank}, pi, merged
 
 

@@ -147,6 +147,29 @@ class MelonParseTest(unittest.TestCase):
         self.assertEqual(labels[-1], "현재")
         self.assertEqual(len(labels), 7)
 
+    def test_report_prediction_zero_or_negative_is_none(self):
+        for bad in (0, -3):
+            d = read_json("melon_report_predicted.json")
+            for p in d["response"]["RANKCHART"]["PREDICTEDDATA"]:
+                p["VALUE"] = bad
+            r = parse_report(d)
+            self.assertIsNone(r["prediction"], bad)
+            self.assertNotIn("예측", [h["label"] for h in r["rank_history"]])
+
+    def test_song_list_rank_out_of_range_or_duplicate_is_error(self):
+        for bad in ("0", "101", "2"):  # 0위, 범위 밖, 2위 중복
+            d = read_json("melon_realtime.json")
+            d["response"]["CHARTLIST"][0]["CURRANK"] = bad
+            with self.assertRaises(ParseError, msg=bad):
+                parse_song_list(d, "melon_realtime", "CHARTLIST")
+
+    def test_top100_html_duplicate_rank_is_error(self):
+        html = read("melon_top100.html")
+        self.assertIn('<span class="rank ">2</span>', html)
+        bad = html.replace('<span class="rank ">2</span>', '<span class="rank ">1</span>', 1)  # 2위 행을 1위로
+        with self.assertRaises(ParseError):
+            parse_top100_html(bad)
+
     def test_parse_errors_on_missing_keys(self):
         with self.assertRaises(ParseError):
             parse_five_graph({"response": {}})
