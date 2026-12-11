@@ -81,7 +81,8 @@ export function fiveHour(list) {
     const pts = Array.isArray(s.points) ? s.points : [];
     const values = Array.from({ length: len }, (_, i) => score(pts[i]));
     const lastVal = [...values].reverse().find((v) => v != null) ?? null;
-    return { song_id: id, title: s.title || id, artist: s.artist || "", rank: nowRank.has(id) ? nowRank.get(id) : null,
+    return { song_id: id, title: s.title || id, artist: s.artist || "", art: s.album_img || null,
+      rank: nowRank.has(id) ? nowRank.get(id) : null,
       values, lastVal, rescene: isRescene(s) };
   });
   rows.sort((a, b) => {

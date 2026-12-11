@@ -194,7 +194,8 @@ export function mount(el0, store, param) {
   fh.append(el("h2", null, "HOT100 5분"), fiveBasis);
   const fiveGraph = el("div", "graph-box");
   const fiveTable = el("div", "table-wrap five-table");
-  fcard.append(fh, fiveGraph, fiveTable);
+  const fiveHelp = el("p", "five-help", "멜론 HOT100 5분 그래프의 점수입니다. 5분 동안 얼마나 많이 들었는지를 나타내며 클수록 많이 들은 것입니다. 계산 방법은 멜론이 공개하지 않습니다.");
+  fcard.append(fh, fiveHelp, fiveGraph, fiveTable);
 
   const main = el("div", "rescene-main");
   main.append(entry, tcard, fcard);
@@ -673,7 +674,7 @@ function paintFive() {
       const box = el("div", "five-song");
       const info = el("div");
       info.append(el("div", "song-title", r.title), el("div", "song-artist", r.artist));
-      box.append(albumImg(art.get(r.song_id), r.title), info);
+      box.append(albumImg(r.art || art.get(r.song_id), r.title), info);
       return box;
     } },
     ...d.cols.map((m, i) => ({ label: `${m}분`, cls: "num c-min" + (i === last ? " c-last" : ""), render: (r) => fmt5(r.values[i]) })),

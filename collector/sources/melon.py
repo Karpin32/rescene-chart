@@ -171,7 +171,8 @@ def parse_five_graph(data: dict) -> dict:
                       "title": str(info["SONGNAME"]),
                       "artist": _artists(info["ARTISTLIST"])[0],
                       "score": float(g["LSTGRPCURSCORE"]),
-                      "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]]})
+                      "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]],
+                      "album_img": info.get("ALBUMIMG") or None})
     return {"chart": "melon_hot100_5min", "rank_time": _rank_time(resp), "songs": songs}
 
 

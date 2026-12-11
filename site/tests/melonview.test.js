@@ -64,7 +64,7 @@ test("fiveHour: 한 시간 안에 5위 안에 들었던 곡을 모두 모은다"
     // 00:00 기록은 앞 시간(23시)의 마지막 그림이다
     snap("2026-12-12T00:00+09:00", [{ rank: 1, song_id: "old", title: "어제", points: [null, 0.0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3] }]),
     snap("2026-12-12T00:05+09:00", [
-      { rank: 1, song_id: "z", title: "ZOOM", artist: "하데스", points: [0.0, 9.9] },
+      { rank: 1, song_id: "z", title: "ZOOM", artist: "하데스", points: [0.0, 9.9], album_img: "https://x/z.jpg" },
       { rank: 2, song_id: "w", title: "With", artist: "RESCENE (리센느)", points: [null, 0.0] },
     ]),
     snap("2026-12-12T00:10+09:00", [
@@ -82,6 +82,8 @@ test("fiveHour: 한 시간 안에 5위 안에 들었던 곡을 모두 모은다"
   assert.deepEqual(w.values, [null, null, 5.1]); // 0.0은 진입 표시라 값으로 치지 않는다
   assert.deepEqual(r.rows[2].values, [null, 9.9, null]); // 빠진 곡은 마지막으로 본 값까지만
   assert.equal(r.rows[2].rescene, false);
+  assert.equal(r.rows[2].art, "https://x/z.jpg");
+  assert.equal(w.art, null); // 이미지가 없던 옛 기록
 });
 
 test("fiveHour: 정각 기록은 앞 시간에 붙는다", () => {

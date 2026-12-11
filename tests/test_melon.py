@@ -78,6 +78,13 @@ class MelonParseTest(unittest.TestCase):
         self.assertEqual(g["songs"][0]["points"], [0.0, 11.63939])
         self.assertEqual(g["songs"][0]["song_id"], "604232619")
 
+    def test_five_graph_album_img(self):
+        g = parse_five_graph(read_json("melon_five.json"))
+        self.assertTrue(g["songs"][0]["album_img"].startswith("https://cdnimg.melon.co.kr/"))
+        d = read_json("melon_five.json")
+        del d["response"]["GRAPHDATALIST"][0]["GRAPHCHARTINFO"]["ALBUMIMG"]
+        self.assertIsNone(parse_five_graph(d)["songs"][0]["album_img"])
+
     def test_five_graph_blank_points_are_none(self):
         # 실측 2026-12-11 14:00: 새로 진입한 곡은 진입 전 구간 VAL이 빈 문자열
         g = parse_five_graph(read_json("melon_five_new_entry.json"))
