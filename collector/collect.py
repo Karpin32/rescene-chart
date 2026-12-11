@@ -307,6 +307,14 @@ class _Run:
             self.fresh["five"][key] = {"score": s["score"], "rank": s["rank"], "time": g["rank_time"]}
         self.res["done"].append("five")
 
+    # ---- TOP100 5분 그래프 ----
+    def top_five(self) -> None:
+        f = melon.parse_top_five(self.client.get_json(melon.TOP_FIVE))
+        self.status.ok("melon")
+        self.status.ok("melon_top_five")
+        self.store.save_top_five(self.slot, f)
+        self.res["done"].append("top_five")
+
     # ---- 곡별 리포트 ----
     def reports(self) -> None:
         snaps = {k: self.store.latest_snapshot(k) for k in REPORT_CHARTS}
@@ -389,6 +397,7 @@ def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
         run.chart_graph()
     if "five" in jobs:
         run.attempt("five", "melon", run.five, job_key="melon_five")
+        run.attempt("top_five", "melon", run.top_five, job_key="melon_top_five")
     if "daily_check" in jobs:
         run_daily(run)
     try:

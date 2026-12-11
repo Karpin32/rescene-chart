@@ -126,6 +126,42 @@ class StoreTest(unittest.TestCase):
                     "top3/2026-01-01.json", "reports/x/notes.json"):
             self.assertTrue(os.path.exists(self.p(rel)), rel)
 
+    def _top_five(self, n):
+        return {"chart": "melon_top_five",
+                "songs": [{"rank": 1, "song_id": "1", "score": 1.0, "points": [1.0] * n}]}
+
+    def test_top_five_overwrites_same_hour(self):
+        a = datetime(2026, 12, 10, 18, 40, tzinfo=KST)
+        b = datetime(2026, 12, 10, 18, 45, tzinfo=KST)
+        self.store.save_top_five(a, self._top_five(8))
+        self.store.save_top_five(b, self._top_five(9))
+        self.assertEqual(os.listdir(self.p("five_top", "2026-12-10")), ["18.json"])
+        got = self.store.read_json("five_top/2026-12-10/18.json", None)
+        self.assertEqual(got["slot"], "2026-12-10T18:45+09:00")
+        self.assertEqual(len(got["songs"][0]["points"]), 9)
+
+    def test_top_five_full_hour_at_00_goes_to_previous_hour(self):
+        self.store.save_top_five(datetime(2026, 12, 10, 19, 0, tzinfo=KST), self._top_five(12))
+        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-10", "18.json")))
+        self.assertFalse(os.path.exists(self.p("five_top", "2026-12-10", "19.json")))
+
+    def test_top_five_few_points_at_00_stays_in_hour(self):
+        self.store.save_top_five(datetime(2026, 12, 10, 19, 0, tzinfo=KST), self._top_five(1))
+        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-10", "19.json")))
+
+    def test_top_five_full_hour_at_midnight_goes_to_previous_day(self):
+        self.store.save_top_five(datetime(2026, 12, 11, 0, 0, tzinfo=KST), self._top_five(12))
+        self.assertTrue(os.path.exists(self.p("five_top", "2026-12-10", "23.json")))
+
+    def test_prune_removes_old_five_top_days(self):
+        for rel in ("five_top/2026-11-09/10.json", "five_top/2026-11-09/11.json",
+                    "five_top/2026-11-10/10.json", "five_top/memo/x.json"):
+            self.store.write_json(rel, {})
+        self.store.prune(date(2026, 12, 10))
+        self.assertFalse(os.path.exists(self.p("five_top", "2026-11-09")))
+        self.assertTrue(os.path.exists(self.p("five_top", "2026-11-10", "10.json")))
+        self.assertTrue(os.path.exists(self.p("five_top", "memo", "x.json")))
+
     def test_prune_downsamples_old_song_month(self):
         recs = [
             {"type": "listeners", "time": "2026-10-05T22:00+09:00", "listeners": 1},

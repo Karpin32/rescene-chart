@@ -49,7 +49,7 @@ def fixtures(day="2026.12.10", hour="22:00"):
             "d100": edit_json("melon_hot100_d100.json", set_time(day, hour)),
             "hourgraph": edit_json("melon_hourgraph.json", set_time(day, hour[:3] + "05")),
             "chart_graph": edit_json("melon_chart_graph.json", set_time(day, hour)),
-            "five": raw("melon_five.json"), "flo": edit_json("flo_chart.json", flo),
+            "five": raw("melon_five.json"), "top_five": raw("melon_top_five.json"), "flo": edit_json("flo_chart.json", flo),
             "report": raw("melon_report.json")}
 
 
@@ -58,7 +58,7 @@ class Net:
               ("songChartList", "melon_daily"), ("getChartTrack", "bugs_daily"),
               ("apis.naver.com", "vibe"), ("marketingtools.apple.com", "apple"),
               ("chart/index.htm", "top100"), ("hourlyChartList", "realtime"), ("hot100/list.json", "d100"),
-              ("hour/graph.json", "hourgraph"), ("hourlyChartGraph", "chart_graph"), ("five/graph.json", "five"), ("chartReport.json", "report"),
+              ("hour/graph.json", "hourgraph"), ("hourlyChartGraph", "chart_graph"), ("five/graph.json", "five"), ("fiveChartGraph", "top_five"), ("chartReport.json", "report"),
               ("bugs.co.kr", "bugs"), ("music-flo.com", "flo"))
 
     def __init__(self, bodies):

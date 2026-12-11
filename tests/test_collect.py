@@ -162,7 +162,7 @@ class CollectTest(unittest.TestCase):
         self.run_at(22, 0)
         self.net.calls.clear()
         res = self.run_at(22, 5)
-        self.assertEqual(self.net.calls, ["five"])
+        self.assertEqual(self.net.calls, ["five", "top_five"])
         self.assertEqual(res["failed"], [])
 
     def test_one_source_blocked_others_continue(self):
@@ -578,6 +578,18 @@ class CollectTest(unittest.TestCase):
         self.net.bodies.q["chart_graph"] = [cg_body("02:00")]
         res = self.run_at(3, 15, day=11)
         self.assertIn("melon_chart_graph", res["failed"])
+
+    def test_top_five_runs_every_slot(self):
+        res = self.run_at(18, 45)
+        self.assertEqual(self.net.calls.count("top_five"), 1)
+        self.assertIn("top_five", res["done"])
+        self.assertIsNone(self.site("melon_top_five").get("last_error"))
+        self.assertEqual(self.site("melon_top_five")["consecutive_failures"], 0)
+        got = self.read("five_top/2026-12-10/18.json")
+        self.assertEqual(got["chart"], "melon_top_five")
+        self.assertEqual(got["slot"], "2026-12-10T18:45+09:00")
+        c = self.net.calls
+        self.assertLess(c.index("five"), c.index("top_five"))
 
     def test_chart_graph_runs_after_reports_before_five(self):
         self.net.bodies["chart_graph"] = cg_body("22:00", day="2026.12.10")

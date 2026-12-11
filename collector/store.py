@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import tempfile
 from datetime import date, datetime, timedelta
 
@@ -153,6 +154,14 @@ class Store:
         dt = hour.astimezone(KST)
         return os.path.exists(self._path(f"users/{dt:%Y-%m-%d}/{dt:%H}.json"))
 
+    def save_top_five(self, slot: datetime, f: dict) -> None:
+        """TOP100 5분 그래프. 한 시간 동안 점이 늘어나므로 같은 시간 파일을 덮어쓴다(마지막이 그 시간 전체).
+        정각 구간에 점이 12개 이상이면 직전 시간의 완성본이라 직전 시 파일에 쓴다."""
+        dt = slot.astimezone(KST)
+        if dt.minute == 0 and len(f["songs"][0]["points"]) >= 12:
+            dt -= timedelta(hours=1)
+        self.write_json(f"five_top/{dt:%Y-%m-%d}/{dt:%H}.json", {**f, "slot": fmt(slot)})
+
     def append_report(self, r: dict, slot: datetime) -> None:
         slot = slot.astimezone(KST)
         item = {**r, "slot": fmt(slot)}
@@ -197,6 +206,16 @@ class Store:
                         os.remove(os.path.join(d, name))
                     except OSError:
                         pass
+        five_top = self._path("five_top")
+        if os.path.isdir(five_top):
+            for name in os.listdir(five_top):
+                m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", name)
+                try:
+                    day = date(int(m[1]), int(m[2]), int(m[3])) if m else None
+                except ValueError:
+                    day = None
+                if day is not None and day < cutoff:
+                    shutil.rmtree(os.path.join(five_top, name), ignore_errors=True)
         songs = self._path("songs")
         if not os.path.isdir(songs):
             return
