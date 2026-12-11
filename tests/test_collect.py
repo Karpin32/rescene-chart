@@ -960,6 +960,32 @@ class CollectTest(unittest.TestCase):
         res = self.run_at(3, 15, day=11)
         self.assertIn("melon_chart_graph", res["failed"])
 
+    def test_five_not_requested_at_dawn(self):
+        # 실측 2026-12-12 01:20: 멜론이 "5분 단위 그래프 정보는 매일 오전 07시부터 제공합니다." 안내만 돌려준다
+        self.net.bodies = Seq(fixtures("2026.12.11", "03:00"))
+        for h, m in ((1, 0), (3, 15), (6, 55)):
+            res = self.run_at(h, m, day=11)
+            self.assertIn("five:dawn", res["skipped"])
+            self.assertIn("top_five:dawn", res["skipped"])
+            self.assertNotIn("five", res["failed"])
+        self.assertNotIn("five", self.net.calls)
+        self.assertNotIn("top_five", self.net.calls)
+        self.assertFalse(self.site("melon_five").get("consecutive_failures"))
+
+    def test_five_paused_notice_is_skipped_not_failed(self):
+        notice = json.dumps({"httpsDomain": "https://m2.melon.com", "notification": {
+            "actionType": "NA4000", "message": "5분 단위 그래프 정보는\n매일 오전 07시부터 제공합니다.",
+            "subMessage": "", "redirectScheme": "", "buttons": []}}, ensure_ascii=False).encode("utf-8")
+        self.net.bodies["five"] = notice
+        self.net.bodies["top_five"] = notice
+        res = self.run_at(22, 5)
+        self.assertIn("five:paused", res["skipped"])
+        self.assertIn("top_five:paused", res["skipped"])
+        self.assertNotIn("five", res["failed"])
+        self.assertNotIn("top_five", res["failed"])
+        self.assertFalse(self.site("melon_five").get("consecutive_failures"))
+        self.assertFalse(self.site("melon_top_five").get("consecutive_failures"))
+
     def test_top_five_runs_every_slot(self):
         res = self.run_at(18, 45)
         self.assertEqual(self.net.calls.count("top_five"), 1)

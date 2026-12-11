@@ -161,6 +161,19 @@ def parse_daily(data: dict, day) -> dict:
 
 
 # ---------- HOT100 그래프 ----------
+def five_paused(data) -> bool:
+    """5분 그래프를 지금 제공하지 않는다는 안내 응답인지.
+
+    실측 2026-12-12 01:20: 새벽에는 response 없이 notification.message
+    "5분 단위 그래프 정보는\n매일 오전 07시부터 제공합니다."만 온다.
+    """
+    if not isinstance(data, dict) or isinstance(data.get("response"), dict):
+        return False
+    note = data.get("notification")
+    msg = note.get("message") if isinstance(note, dict) else None
+    return isinstance(msg, str) and "5분" in msg and "제공" in msg
+
+
 @wrap_errors
 def parse_five_graph(data: dict) -> dict:
     resp = _response(data)

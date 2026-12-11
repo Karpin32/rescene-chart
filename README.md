@@ -66,7 +66,7 @@ data/
   manual/youtube_kr_weekly/<종료일>.json  유튜브 주간 순위 (직접 입력)
   hour_graph/YYYY-MM-DD/HH.json      멜론 HOT100 시간 그래프
   users/YYYY-MM-DD/HH.json  멜론 실시간 차트 1~3위 24시간 이용자수·성비·연령대·시간 그래프 (계속 보관)
-  five/YYYY-MM-DD.json     멜론 HOT100 5분 그래프
+  five/YYYY-MM-DD.json     멜론 HOT100 5분 그래프 (01:00~06:55는 멜론이 제공하지 않아 받지 않음)
   five_top/YYYY-MM-DD/HH.json  멜론 TOP100 5분 그래프, 파일 시 = FIVETIME(다음 정각) 기준 (30일)
   predict/YYYY-MM-DD/HH-MM.json  30·40·50분 TOP100 예측·감상자 수 (30일, 이후 :50만)
   live/                    사이트용 지금 파일 (top100·predict·users·version), 구간마다 덮어씀

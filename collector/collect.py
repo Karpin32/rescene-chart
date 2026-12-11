@@ -41,6 +41,8 @@ HOURLY_JOBS = (
 UNMATCHED_ONLY = ("vibe", "apple", "spotify")  # 미등록 알림 대신 _unmatched에만 기록
 GIVE_UP_MINUTE = 15
 DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 실패가 아님
+# 01:00~06:55: 멜론이 5분 그래프(HOT100·TOP100)를 주지 않는다("매일 오전 07시부터 제공"). 요청하지 않는다.
+FIVE_OFF_HOURS = range(1, 7)
 POLL_GAP = 5       # 갱신 전이면 같은 구간 안에서 이만큼(초) 쉬고 다시 확인
 HOURLY_POLLS = 8   # 정각 확인 재요청 최대 횟수
 REPORT_POLLS = 4   # 리포트 확인 재요청 최대 횟수
@@ -316,7 +318,13 @@ class _Run:
 
     # ---- HOT100 5분 그래프 ----
     def five(self) -> None:
-        g = melon.parse_five_graph(self.client.get_json(melon.five_graph_url(self.slot.minute)))
+        data = self.client.get_json(melon.five_graph_url(self.slot.minute))
+        if melon.five_paused(data):  # 제공하지 않는 시간의 안내: 실패가 아니다
+            self.status.ok("melon")
+            self.status.ok("melon_five")
+            self.res["skipped"].append("five:paused")
+            return
+        g = melon.parse_five_graph(data)
         self.status.ok("melon")
         self.status.ok("melon_five")
         self.store.append_five(g)
@@ -334,7 +342,13 @@ class _Run:
 
     # ---- TOP100 5분 그래프 ----
     def top_five(self) -> None:
-        f = melon.parse_top_five(self.client.get_json(melon.TOP_FIVE))
+        data = self.client.get_json(melon.TOP_FIVE)
+        if melon.five_paused(data):
+            self.status.ok("melon")
+            self.status.ok("melon_top_five")
+            self.res["skipped"].append("top_five:paused")
+            return
+        f = melon.parse_top_five(data)
         self.store.save_top_five(self.slot, f)
         self.status.ok("melon")
         self.status.ok("melon_top_five")
@@ -509,7 +523,9 @@ def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
         run.attempt("reports", "melon", run.reports, job_key="melon_reports")
     if "hourly" in jobs:
         run.chart_graph()
-    if "five" in jobs:
+    if "five" in jobs and slot.hour in FIVE_OFF_HOURS:
+        run.res["skipped"] += ["five:dawn", "top_five:dawn"]
+    elif "five" in jobs:
         run.attempt("five", "melon", run.five, job_key="melon_five")
         run.attempt("top_five", "melon", run.top_five, job_key="melon_top_five")
     if "daily_check" in jobs:

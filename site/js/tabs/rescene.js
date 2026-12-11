@@ -623,12 +623,17 @@ function paintFive() {
   if (f.chart) { f.chart.destroy(); f.chart = null; }
   if (!d || !d.rows.length) {
     f.basis.textContent = "";
-    f.graph.replaceChildren(el("p", "placeholder", "아직 받은 5분 기록이 없습니다"));
+    const h = kstParts(new Date()).h;
+    f.graph.replaceChildren(el("p", "placeholder", h >= 1 && h < 7
+      ? "새벽 1시~7시에는 멜론이 5분 그래프를 제공하지 않습니다"
+      : "아직 받은 5분 기록이 없습니다"));
     f.table.replaceChildren();
     return;
   }
   const t = kstParts(new Date(Date.parse(d.time)));
-  f.basis.textContent = `${d.hour}시 · ${two(t.h)}:${two(t.mi)} 기준`;
+  const nowH = kstParts(new Date()).h;
+  const off = nowH >= 1 && nowH < 7; // 멜론은 01:00~06:59에 5분 그래프를 주지 않는다
+  f.basis.textContent = `${d.hour}시 · ${two(t.h)}:${two(t.mi)} 기준` + (off ? " · 새벽 1시~7시에는 멜론이 5분 그래프를 제공하지 않아 마지막 기록을 보여 줍니다" : "");
   // 그래프: 리센느 곡은 굵은 색 선, 나머지는 흐린 회색 선
   let ri = 0;
   const colors = new Map();
