@@ -10,6 +10,7 @@ from collector.latest import build_latest
 from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
 from collector.songs import RESCENE_ARTIST_ID, best_rank, match_entry, song_by_melon_id
 from collector.sources import ParseError, bugs, flo, genie, melon
+from collector.timing import Timing
 from collector.timeutil import KST, due_jobs, fmt
 
 _RESCENE_WORDS = ("리센느", "rescene")
@@ -83,6 +84,14 @@ class _Run:
         self.env = os.environ if env is None else env
         self.res = {"done": [], "skipped": [], "failed": []}
         self.fresh = {"listeners": {}, "prediction": {}, "five": {}, "top3": None}
+        self.timing = Timing(store)
+
+    def _seen(self, item: str, target: datetime, fresh: bool) -> None:
+        """갱신 시점(초) 기록. 기록 실패가 수집을 막지 않게 한다."""
+        try:
+            self.timing.observe(item, target, fresh, self.client.clock())
+        except Exception:
+            pass
 
     def attempt(self, name: str, site: str, fn, job_key: str | None = None) -> bool:
         """fn() 실행. 실패해도 예외를 밖으로 내지 않고 상태·결과에 기록한다.
@@ -157,6 +166,7 @@ class _Run:
                                 job_key=job.name):
                 return None
             data = got["data"]
+            self._seen(job.name, hour, _kst(data["rank_time"]) >= hour)
             if (_kst(data["rank_time"]) >= hour or polls >= HOURLY_POLLS or hour.hour in DAWN_HOURS
                     or self.slot.minute >= GIVE_UP_MINUTE or not self._can_poll()):
                 return data
@@ -171,11 +181,14 @@ class _Run:
 
     def _hourly_one(self, job: HourlyJob, hour: datetime, data: dict | None = None) -> None:
         site = SITE_OF(job.url)
+        observed = data is not None  # 재확인(_poll_hourly)에서 이미 기록함
         if data is None:
             data = job.fetch(self.client, self.slot)
         got = _kst(data["rank_time"])
         if job.platform is None:  # 시간 그래프는 5분마다 갱신되므로 시 단위로 비교
             got = got.replace(minute=0)
+        if not observed:
+            self._seen(job.name, hour, got >= hour)
         # 사이트 키는 요청 성공 여부, 차트 키(job.name)는 정각 갱신 여부를 따로 기록한다.
         self.status.ok(site)
         if got == hour:
@@ -297,7 +310,9 @@ class _Run:
         polls = 0
         while True:
             data = self.client.get_json(melon.report_url(t["song_id"]))
-            if (melon.parse_report(data, day=self._report_day(data))["recent_time"][11:16] == want
+            fresh = melon.parse_report(data, day=self._report_day(data))["recent_time"][11:16] == want
+            self._seen("melon_report", self.slot, fresh)
+            if (fresh
                     or polls >= REPORT_POLLS or self.slot.hour in DAWN_HOURS or not self._can_poll()):
                 return data
             polls += 1

@@ -385,6 +385,12 @@ class CollectTest(unittest.TestCase):
             self.assertTrue(self.exists(f"charts/{c}/2026-12-10/22.json"), c)
         self.assertTrue(self.exists("hour_graph/2026-12-10/22.json"))
         self.assertEqual(res["failed"], [])
+        # 갱신 시점 기록: 실시간은 이전 값 2번 뒤 새 값, 나머지는 처음부터 새 값
+        tm = {r["item"]: r for r in self.read("timing/2026-12.json")}
+        self.assertEqual(tm["melon_realtime"]["stale_checks"], 2)
+        self.assertIsNotNone(tm["melon_realtime"]["last_stale"])
+        self.assertEqual(tm["melon_realtime"]["target"], "2026-12-10T22:00+09:00")
+        self.assertEqual(tm["melon_top100"]["stale_checks"], 0)
 
     def test_hourly_poll_gives_up_after_limit(self):
         self.net.bodies.q["realtime"] = [rt_body("21:00")]
@@ -489,6 +495,8 @@ class CollectTest(unittest.TestCase):
         rep = self.read(f"reports/{first}/2026-12-10.json")
         self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:30+09:00")
         self.assertEqual(len([r for r in rep if r["slot"] == "2026-12-10T22:30+09:00"]), 1)
+        tm = [r for r in self.read("timing/2026-12.json") if r["item"] == "melon_report"]
+        self.assertEqual([(r["target"], r["stale_checks"]) for r in tm][-1], ("2026-12-10T22:30+09:00", 1))
 
     def test_reports_poll_limit(self):
         self.run_at(22, 0)

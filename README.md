@@ -54,6 +54,8 @@ data/
   alerts.json, alerts_state.json   알림 기록
   http_state.json          사이트별 시간당 접속 횟수, 이번 시간 재확인 횟수(_polls)
   daily_state.json         날짜 없는 일간(멜론·지니)의 직전 관측 시각과 내용 지문
+  timing/YYYY-MM.json      항목별 갱신 시점 기록(갱신 전 마지막 확인 ~ 새 값 첫 확인, 초 단위). 재확인 시점 조정 근거
+  timing_state.json        위 기록의 진행 상태
   discovered_ids.json      차트에서 발견한 플랫폼별 곡 번호(벅스·플로·지니·바이브·애플·스포티파이), _unmatched(사람이 확인할 리센느 곡)
   unregistered.json        미등록 리센느 곡
   .gitignore               data 브랜치에서 .lock 제외
