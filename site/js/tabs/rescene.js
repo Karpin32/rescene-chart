@@ -555,6 +555,13 @@ async function loadFive() {
   paintFive();
 }
 
+// x축 눈금: 5분마다 모두 적는다. 좁은 화면은 "분"만, 넓은 화면은 "시:분".
+function xLabel(hour, n) {
+  if (!Number.isInteger(n)) return "";
+  if (window.innerWidth < 900) return `${n}`;
+  return `${two((hour + Math.floor(n / 60)) % 24)}:${two(n % 60)}`;
+}
+
 const RS_COLORS = ["--accent", "#e0408a", "#f59e0b", "#14b8a6"];
 const fmt5 = (v) => (v == null ? "-" : v.toFixed(5));
 
@@ -587,7 +594,7 @@ function paintFive() {
     cursor: { drag: { x: false, y: false } },
     scales: { x: { time: false } },
     axes: [
-      { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line }, values: (u, v) => v.map((n) => (Number.isInteger(n) && n % 15 === 0 ? `${two((d.hour + Math.floor(n / 60)) % 24)}:${two(n % 60)}` : "")) },
+      { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line }, splits: () => d.cols, values: (u, v) => v.map((n) => xLabel(d.hour, n)) },
       { stroke: dim, grid: { stroke: line, width: 1 }, ticks: { stroke: line } },
     ],
     series: [
