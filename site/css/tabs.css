@@ -150,3 +150,20 @@
   .rescene-table .c-song { position: sticky; left: 0; background: var(--surface); }
 }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* 리센느 화면 글자 한 단계 크게 */
+.rescene-layout .card-head h2 { font-size: 19px; }
+.rescene-layout .entry-count { font-size: 26px; }
+.rescene-layout .entry-list { font-size: 15px; }
+.rescene-table { font-size: 16px; }
+.rescene-table th { font-size: 14px; }
+.rescene-table th.th-sub { font-size: 13px; }
+.rescene-table .pcell-main .chg { font-size: 12px; }
+.detail { font-size: 15px; }
+.detail-head h2 { font-size: 21px; }
+.detail-sec h3, .detail .rank-line, .detail .gap-lines, .detail .report-item, .detail .chip, .detail .graph-ctl select { font-size: 14px; }
+.detail .pred-label { font-size: 13px; }
+.detail .pred-val { font-size: 20px; }
+.detail .big-num { font-size: 32px; }
+.detail .table.mini { font-size: 13px; }
+.rescene-layout .entry-label { min-width: 80px; }
