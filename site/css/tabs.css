@@ -169,3 +169,4 @@
 .rescene-layout .entry-label { min-width: 80px; }
 .rescene-table th.th-group { font-size: 18px; font-weight: 700; color: var(--text); }
 .rescene-table th.th-sub { font-size: 15px; }
+.th-icon { width: 20px; height: 20px; border-radius: 5px; vertical-align: -4px; margin-right: 6px; object-fit: contain; }

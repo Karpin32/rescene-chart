@@ -91,12 +91,25 @@ const SINGLE_KIND = {
   youtube_kr_weekly: "주간",
 };
 
+// 차트 이름 옆 로고(site/img/logos/). 각 서비스의 상표이며 이 사이트는 제휴 관계가 아니다.
+const LOGO = {
+  melon_top100: "melon",
+  genie_realtime: "genie",
+  bugs_realtime: "bugs",
+  flo_24h: "flo",
+  vibe_today: "vibe",
+  spotify_kr_daily: "spotify",
+  apple_kr: "apple",
+  youtube_kr_weekly: "youtube",
+};
+
 // 차트 이름 아래 줄에 종류를 적는다. 실시간·일간이 다 있는 곳은 "실시간 | 일간" 두 열.
 function platformColumns([rt, daily, label]) {
-  if (!daily) return [{ group: label, label: SINGLE_KIND[rt] || "", cls: "c-plat", render: (r) => platformCell(r, rt) }];
+  const g = { group: label, groupIcon: LOGO[rt] ? `img/logos/${LOGO[rt]}.png` : null };
+  if (!daily) return [{ ...g, label: SINGLE_KIND[rt] || "", cls: "c-plat", render: (r) => platformCell(r, rt) }];
   return [
-    { group: label, label: "실시간", cls: "c-plat", render: (r) => platformCell(r, rt) },
-    { group: label, label: "일간", cls: "c-plat c-daily", render: (r) => platformCell(r, daily) },
+    { ...g, label: "실시간", cls: "c-plat", render: (r) => platformCell(r, rt) },
+    { ...g, label: "일간", cls: "c-plat c-daily", render: (r) => platformCell(r, daily) },
   ];
 }
 

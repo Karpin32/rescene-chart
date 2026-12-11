@@ -57,7 +57,14 @@ export function renderTable(el, columns, rows, opts = {}) {
       let span = 1;
       while (i + span < columns.length && columns[i + span].group === c.group) span++;
       const g = document.createElement("th");
-      g.textContent = c.group;
+      if (c.groupIcon) {
+        const img = document.createElement("img");
+        img.src = c.groupIcon;
+        img.alt = "";
+        img.className = "th-icon";
+        g.append(img);
+      }
+      g.append(c.group);
       g.colSpan = span;
       g.className = "th-group" + (c.cls ? " " + c.cls : "");
       head.appendChild(g);
