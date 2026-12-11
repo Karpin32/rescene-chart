@@ -88,18 +88,32 @@ def _with_info(songs_list, info):
 
 
 def _latest_five(slot, store, info):
-    for day in (slot, slot - timedelta(days=1)):
+    """five_top 파일 가운데 안의 slot이 가장 최근인 것(요청 slot 이하).
+
+    FIVETIME이 구간 시보다 작으면 다음 날 폴더에 저장되므로 어제·오늘·내일 폴더를 모두 본다."""
+    best = None
+    for delta in (-1, 0, 1):
+        day = slot + timedelta(days=delta)
         base = store._path(f"five_top/{day:%Y-%m-%d}")
         try:
-            names = sorted(n for n in os.listdir(base) if len(n) == 7 and n.endswith(".json") and n[:2].isdigit())
+            names = [n for n in os.listdir(base) if len(n) == 7 and n.endswith(".json") and n[:2].isdigit()]
         except OSError:
             continue
-        for n in reversed(names):
+        for n in names:
             f = store.read_json(f"five_top/{day:%Y-%m-%d}/{n}", None)
-            if isinstance(f, dict):
-                return {"five_time": f.get("five_time"), "slot": f.get("slot"),
-                        "songs": _with_info(f.get("songs", []), info)}
-    return None
+            if not isinstance(f, dict) or not f.get("slot"):
+                continue
+            try:
+                t = _kst(f["slot"])
+            except ValueError:
+                continue
+            if t <= slot and (best is None or t > best[0]):
+                best = (t, f)
+    if best is None:
+        return None
+    f = best[1]
+    return {"five_time": f.get("five_time"), "slot": f.get("slot"),
+            "songs": _with_info(f.get("songs", []), info)}
 
 
 def _latest_hot100_five(slot, store):

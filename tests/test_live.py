@@ -94,6 +94,22 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(doc["hot100_five"], {"rank_time": "2026-12-11T20:35+09:00",
                                               "songs": [{"rank": 1, "song_id": "H"}]})
 
+    def _five_boundary(self, now):
+        self.put_top("2026-12-11T23:00+09:00", [entry(1, "A")])
+        self.store.write_json("five_top/2026-12-11/23.json", {
+            "five_time": "23", "slot": "2026-12-11T22:55+09:00", "songs": []})
+        self.store.write_json("five_top/2026-12-12/00.json", {
+            "five_time": "0", "slot": "2026-12-11T23:55+09:00", "songs": []})
+        return live.build_top100(now, self.store, SONGS)["five"]
+
+    def test_five_picks_next_day_file_at_2355(self):
+        five = self._five_boundary(kst(2026, 12, 11, 23, 55))
+        self.assertEqual(five["five_time"], "0")
+
+    def test_five_picks_23_file_at_2305(self):
+        five = self._five_boundary(kst(2026, 12, 11, 23, 5))
+        self.assertEqual(five["five_time"], "23")
+
     def test_top100_none_when_no_snapshot(self):
         self.assertIsNone(live.build_top100(kst(2026, 12, 11, 20, 35), self.store, SONGS))
 
