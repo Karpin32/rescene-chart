@@ -6,6 +6,7 @@ from .timeutil import KST, fmt, now_kst
 
 BLOCK_MINUTES = 60
 ALERT_AFTER_MINUTES = 30
+ALERT_MIN_FAILURES = 2  # 실패 지속 알림은 연속 실패가 이 횟수 이상일 때만 (차단은 바로)
 DELAYED_AFTER_MINUTES = 20
 # 일간 차트 키는 하루 한 번 바뀌므로 더 늦게 지연으로 본다 (키 목록은 이 표 한 곳에서만 관리)
 DAILY_DELAYED_AFTER_MINUTES = 90
@@ -98,7 +99,10 @@ class Status:
                 continue
             since = _parse(rec.get("failing_since"))
             blocked = self._is_blocked(rec)
-            is_open = blocked or (since is not None and now - since >= timedelta(minutes=ALERT_AFTER_MINUTES))
+            # 실패 지속: 30분 이상 + 연속 2회 이상 (한 시간에 한 번 확인하는 출처의 1회 실패로 열지 않음)
+            failing = (since is not None and now - since >= timedelta(minutes=ALERT_AFTER_MINUTES)
+                       and int(rec.get("consecutive_failures") or 0) >= ALERT_MIN_FAILURES)
+            is_open = blocked or failing
             body = (f"{site} 수집 문제입니다.\n"
                     f"- 상태: {'차단 중' if blocked else '실패 지속'}\n"
                     f"- 마지막 오류: {rec.get('last_error') or '-'}\n"

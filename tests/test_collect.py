@@ -173,6 +173,26 @@ class CollectTest(unittest.TestCase):
         self.assertNotIn("bugs", self.net.calls)
         self.assertIn("bugs_realtime", res["skipped"])
 
+    def test_fetch_error_recorded_on_job_key_and_alerts_after_30_min(self):
+        self.net.status["d100"] = 404  # D100만 계속 404, 다른 멜론 요청은 성공
+        for m in (0, 5, 10, 15):
+            self.assertIn("melon_hot100_d100", self.run_at(22, m)["failed"])
+        rec = self.site("melon_hot100_d100")
+        self.assertEqual(rec["failing_since"], "2026-12-10T22:00+09:00")
+        self.assertEqual(rec["last_error"], "FetchError 404")
+        self.run_at(22, 30)
+        wanted = {a["key"]: a["open"] for a in self.status.alerts_needed()}
+        self.assertTrue(wanted["source-melon_hot100_d100"])
+        self.assertFalse(wanted["source-melon"])
+        self.assertIn("source-melon_hot100_d100", self.read("alerts_state.json", {}))
+
+    def test_blocked_error_recorded_on_job_key(self):
+        self.net.status["bugs"] = 403
+        self.run_at(22, 0)
+        self.assertEqual(self.site("bugs_realtime")["last_error"], "BlockedError 403")
+        self.assertIsNotNone(self.site("bugs")["blocked_until"])  # 사이트 키는 차단으로
+        self.assertIsNone(self.site("bugs_realtime")["blocked_until"])  # 작업 키는 실패로만
+
     def test_unexpected_error_in_one_job_does_not_stop_others(self):
         self.net.status["bugs"] = RuntimeError("boom")
         res = self.run_at(22, 0)

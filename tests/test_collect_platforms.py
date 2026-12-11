@@ -122,7 +122,16 @@ class PlatformsTest(unittest.TestCase):
         self.assertIn("genie_daily", res["failed"])
         self.assertIsNone(self.store.latest_daily("genie_daily"))
         self.assertEqual(self.read("status.json")["genie"]["last_error"], "FetchError 404")
+        self.assertEqual(self.read("status.json")["genie_daily"]["last_error"], "FetchError 404")
         self.assertIn("vibe_today", res["done"])  # 다른 일간 차트는 계속
+
+    def test_daily_fetch_error_recorded_on_chart_key(self):
+        self.net.status["vibe"] = 404
+        res = self.run_at(22, 10)
+        self.assertIn("vibe_today", res["failed"])
+        st = self.read("status.json")
+        self.assertEqual(st["vibe_today"]["last_error"], "FetchError 404")
+        self.assertEqual(st["vibe_today"]["failing_since"], "2026-12-10T22:10+09:00")
 
     def test_daily_parse_error_recorded_on_chart_key(self):
         self.net.bodies["vibe"] = b'{"response": {"result": {}}}'

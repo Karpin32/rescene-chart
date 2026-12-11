@@ -84,8 +84,9 @@ class _Run:
     def attempt(self, name: str, site: str, fn, job_key: str | None = None) -> bool:
         """fn() 실행. 실패해도 예외를 밖으로 내지 않고 상태·결과에 기록한다.
 
-        해석 실패(ParseError/ValueError)는 사이트 키와 함께 작업 키(job_key)에도 기록한다.
-        같은 사이트의 다른 작업 성공이 형식 변경을 가리지 않게 하기 위함이다.
+        해석 실패(ParseError/ValueError)·HTTP 오류(FetchError)·차단(BlockedError)은 사이트 키와 함께
+        작업 키(job_key)에도 실패로 기록한다. 같은 사이트의 다른 작업 성공이 한 작업의 계속된 실패를
+        가리지 않게 하기 위함이다. 차단은 사이트 키에만 쉬는 시간을 둔다(작업 키는 실패 기록만).
         """
         if not self.status.can_request(site):
             self.res["skipped"].append(name)
@@ -97,9 +98,13 @@ class _Run:
             self.res["skipped"].append(name)
         except BlockedError as e:
             self.status.blocked(site, str(e))
+            if job_key:
+                self.status.fail(job_key, _short(e))
             self.res["failed"].append(name)
         except FetchError as e:
             self.status.fail(site, _short(e))
+            if job_key:
+                self.status.fail(job_key, _short(e))
             self.res["failed"].append(name)
         except (ParseError, ValueError) as e:
             self.status.fail(site, _short(e))

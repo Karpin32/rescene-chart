@@ -76,9 +76,20 @@ class StatusAlertsTest(unittest.TestCase):
         self.status.fail("melon", "x")
         self.assertFalse(self.status.alerts_needed()[0]["open"])
 
+    def test_single_failure_of_hourly_source_does_not_open(self):
+        # 애플처럼 한 시간에 한 번 확인하는 출처: :10에 한 번 실패 -> :40에는 알림 없음
+        self.clock.t = datetime(2026, 12, 10, 12, 10, tzinfo=KST)
+        self.status.fail("apple_kr", "FetchError 500")
+        self.clock.advance(30)
+        self.assertFalse(self.status.alerts_needed()[0]["open"])
+        self.clock.advance(30)  # 다음 확인(13:10)도 실패 -> 연속 2회라 열림
+        self.status.fail("apple_kr", "FetchError 500")
+        self.assertTrue(self.status.alerts_needed()[0]["open"])
+
     def test_alert_closed_on_recovery(self):
         tr = FakeTransport()
         alerts = Alerts(self.store, "tok", "o/r", transport=tr)
+        self.status.fail("melon", "x")
         self.status.fail("melon", "x")
         self.clock.advance(31)
         alerts.sync(self.status.alerts_needed())
