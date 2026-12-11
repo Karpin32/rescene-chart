@@ -24,9 +24,13 @@ test("top100Rows", () => {
   assert.equal(rows[0].key, "a");
 });
 
-test("top100Rows: 지난 기록은 리센느 곡 목록으로 표시", () => {
-  const rows = top100Rows({ entries: [{ rank: 1, song_id: "z", title: "t", artist: "r" }] }, new Set(["z"]));
-  assert.equal(rows[0].rescene, true);
+test("top100Rows: 지난 기록의 리센느 판정", () => {
+  const rows = top100Rows({ entries: [
+    { rank: 1, song_id: "z", title: "t", artist: "누군가", artist_ids: ["3709231"] },
+    { rank: 2, song_id: "y", title: "t", artist: "RESCENE (리센느)", artist_ids: [] },
+    { rank: 3, song_id: "x", title: "t", artist: "다른 가수", artist_ids: ["1"] },
+  ] });
+  assert.deepEqual(rows.map((r) => r.rescene), [true, true, false]);
   assert.equal(rows[0].listeners, "");
   assert.deepEqual(top100Rows(null), []);
 });

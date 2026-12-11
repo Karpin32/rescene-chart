@@ -120,12 +120,6 @@ function liveDoc() {
   return ctx.store.get("live/top100.json");
 }
 
-function rescueIds(doc) {
-  const s = new Set();
-  if (doc && Array.isArray(doc.entries)) for (const e of doc.entries) if (e.rescene_key) s.add(e.song_id);
-  return s;
-}
-
 function paintTable() {
   const c = ctx;
   const live = liveDoc();
@@ -136,7 +130,7 @@ function paintTable() {
     c.tableBox.replaceChildren(el("p", "placeholder", isPast ? "" : "아직 받은 데이터가 없습니다"));
     return;
   }
-  const rows = top100Rows(doc, isPast ? rescueIds(live) : undefined);
+  const rows = top100Rows(doc);
   renderTable(c.tableBox, COLUMNS, rows, {
     key: (r) => r.key,
     rowClass: (r) => (r.rescene ? "row-rescene" : ""),
@@ -166,11 +160,10 @@ function graphCard(name) {
 
 function paintGraphs() {
   const doc = liveDoc();
-  const ids = rescueIds(doc);
   const five = doc ? doc.five : null;
   const hot = doc ? doc.hot100_five : null;
-  paintGraph(ctx.g1, five, ids, five ? basis(five.slot, "rank") : "");
-  paintGraph(ctx.g2, hot, ids, hot ? basis(hot.rank_time, "rank") : "");
+  paintGraph(ctx.g1, five, five ? basis(five.slot, "rank") : "");
+  paintGraph(ctx.g2, hot, hot ? basis(hot.rank_time, "rank") : "");
 }
 
 function cssVar(name, fallback) {
@@ -180,7 +173,7 @@ function cssVar(name, fallback) {
 
 const theme = () => document.documentElement.dataset.theme;
 
-function paintGraph(g, five, ids, basisText) {
+function paintGraph(g, five, basisText) {
   const key = theme();
   if (g.src === five && g.theme === key) return; // 바뀐 것이 없으면 다시 그리지 않는다
   g.src = five;
@@ -190,11 +183,14 @@ function paintGraph(g, five, ids, basisText) {
   // 5분 그래프의 곡 이름이 비어 있으면 TOP100 표에서 찾아 채운다.
   const names = new Map();
   const top = liveDoc();
-  if (top && Array.isArray(top.entries)) for (const e of top.entries) names.set(e.song_id, e.title);
+  if (top && Array.isArray(top.entries)) for (const e of top.entries) names.set(e.song_id, e);
   const filled = five && Array.isArray(five.songs)
-    ? { ...five, songs: five.songs.map((s) => ({ ...s, title: s.title || names.get(s.song_id) || s.song_id })) }
+    ? { ...five, songs: five.songs.map((s) => {
+      const t = names.get(s.song_id) || {};
+      return { ...s, title: s.title || t.title || s.song_id, artist: s.artist || t.artist, rescene_key: s.rescene_key || t.rescene_key };
+    }) }
     : five;
-  const { labels, series } = fiveSeries(filled, ids);
+  const { labels, series } = fiveSeries(filled);
   const hasValue = series.some((s) => s.values.some((v) => v != null));
   if (!hasValue) {
     g.box.replaceChildren(el("p", "placeholder", "기록 없음"));
