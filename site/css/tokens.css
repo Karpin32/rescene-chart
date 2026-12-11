@@ -1,0 +1,51 @@
+/* 디자인 변수. 색·폰트는 여기서만 정한다. 라이트 기본, 다크는 [data-theme="dark"]. */
+@font-face {
+  font-family: "SUIT Variable";
+  src: url("../fonts/SUIT-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #f3f2f8;
+  --surface: #ffffff;
+  --surface-2: #ebe9f5;
+  --text: #17141f;
+  --text-dim: #5b5670;
+  --line: #dcd9ea;
+  --accent: #6d28d9;
+  --accent-soft: #ede5fc;
+  --on-accent: #ffffff;
+  --up: #d1242f;
+  --down: #1f5fd6;
+  --ok: #1a8f4c;
+  --wait: #7d7893;
+  --bad: #d1242f;
+  --dawn: #e6e3f2;
+  --font-body: "SUIT Variable", "SUIT", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --radius: 16px;
+  --gap: 16px;
+  --shadow: 0 1px 2px rgba(40, 20, 90, 0.06), 0 4px 16px rgba(40, 20, 90, 0.05);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #0e0d14;
+  --surface: #181720;
+  --surface-2: #232230;
+  --text: #f1eff8;
+  --text-dim: #a7a3bd;
+  --line: #2e2c3d;
+  --accent: #a58bfa;
+  --accent-soft: #2a2244;
+  --on-accent: #120d24;
+  --up: #ff6b72;
+  --down: #6ea2ff;
+  --ok: #3ccf7a;
+  --wait: #8c88a3;
+  --bad: #ff6b72;
+  --dawn: #1d1c28;
+  --shadow: none;
+  color-scheme: dark;
+}

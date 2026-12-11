@@ -1,0 +1,111 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+
+/* 왼쪽 메뉴 (PC) */
+.side {
+  position: sticky; top: 0; height: 100vh;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 24px 16px; background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.logo { font-weight: 800; font-size: 18px; letter-spacing: 0.08em; padding: 4px 12px 20px; color: var(--accent); }
+.nav { display: flex; flex-direction: column; gap: 4px; }
+.nav a {
+  display: block; padding: 10px 12px; border-radius: 12px;
+  color: var(--text-dim); font-weight: 600;
+}
+.nav a:hover { background: var(--surface-2); color: var(--text); }
+.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.side .theme-btn { margin-top: auto; }
+
+.theme-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.theme-btn:hover { border-color: var(--accent); }
+
+/* 본문 */
+.main { display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  display: flex; justify-content: flex-end; align-items: center; gap: 10px;
+  padding: 20px 32px 4px; font-weight: 600;
+}
+.mobile-brand { display: none; font-weight: 800; letter-spacing: 0.06em; color: var(--accent); }
+.status-dot {
+  width: 12px; height: 12px; border-radius: 50%; padding: 0; border: 0;
+  background: var(--wait);
+}
+.status-dot[data-state="ok"] { background: var(--ok); }
+.status-dot[data-state="bad"] { background: var(--bad); }
+.view { flex: 1; padding: 16px 32px 24px; }
+.view > h1 { font-size: 22px; margin: 8px 0 16px; }
+
+.card {
+  background: var(--surface); border-radius: var(--radius);
+  padding: 20px; box-shadow: var(--shadow); border: 1px solid var(--line);
+}
+.card .basis { font-size: 12px; color: var(--text-dim); }
+.cards { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.placeholder { color: var(--text-dim); }
+
+/* 앨범 그림이 없을 때 쓰는 회색 칸 */
+.art { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--surface-2); flex: none; }
+.art.empty { display: inline-block; border: 1px solid var(--line); }
+
+.up { color: var(--up); }
+.down { color: var(--down); }
+.row-rescene { background: var(--accent-soft); }
+
+.notice { padding: 16px 32px 28px; font-size: 12px; color: var(--text-dim); }
+
+/* 모바일용 요소는 PC에서 숨김 */
+.tabbar, .more-sheet { display: none; }
+
+@media (max-width: 899px) {
+  .shell { display: block; }
+  .side { display: none; }
+  .topbar { justify-content: space-between; padding: 14px 16px 4px; }
+  .mobile-brand { display: block; order: -1; margin-right: auto; }
+  .view { padding: 12px 16px 96px; }
+  .notice { padding: 8px 16px 96px; }
+  .cards { grid-template-columns: 1fr; }
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    background: var(--surface); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tabbar a, .tabbar button {
+    flex: 1; padding: 14px 2px; text-align: center; font-size: 13px; font-weight: 600;
+    color: var(--text-dim); background: none; border: 0;
+  }
+  .tabbar [aria-current="page"], .tabbar [aria-expanded="true"] { color: var(--accent); }
+  .more-sheet {
+    position: fixed; right: 12px; bottom: 64px; z-index: 11; width: 200px;
+    flex-direction: column; gap: 4px; padding: 8px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+  .more-sheet:not([hidden]) { display: flex; }
+  .more-sheet a { padding: 10px 12px; border-radius: 12px; font-weight: 600; }
+  .more-sheet a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flash { animation: flash 0.9s ease-out; }
+  @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+}
