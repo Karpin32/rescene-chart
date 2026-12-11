@@ -13,7 +13,8 @@ PLATFORM_CHARTS = {"melon_top100": ("melon", False), "melon_daily": ("melon", Tr
                    "bugs_realtime": ("bugs", False), "bugs_daily": ("bugs", True),
                    "apple_kr": ("apple", True), "spotify_kr_daily": ("spotify", True)}
 YOUTUBE_KEY = "youtube_kr_weekly"
-NOTICE = "멜론·벅스·플로의 데이터이며 각 서비스와 제휴 관계가 아닙니다."
+NOTICE = ("멜론·벅스·플로·지니·바이브·애플 뮤직·스포티파이·유튜브(수동 입력)의 데이터이며 "
+          "각 서비스와 제휴 관계가 아닙니다.")
 FRESH_FIELDS = ("listeners", "prediction", "five")
 
 

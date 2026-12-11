@@ -1,4 +1,6 @@
 import base64
+import contextlib
+import io
 import json
 import os
 import tempfile
@@ -149,8 +151,11 @@ class AuthToolTest(unittest.TestCase):
 
     def test_main_without_env_exits_1(self):
         old = {k: os.environ.pop(k, None) for k in ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET")}
+        out = io.StringIO()
         try:
-            self.assertEqual(spotify_auth.main(), 1)
+            with contextlib.redirect_stdout(out):  # 안내 문구가 테스트 출력에 섞이지 않게
+                self.assertEqual(spotify_auth.main(), 1)
+            self.assertIn("SPOTIFY_CLIENT_ID", out.getvalue())
         finally:
             for k, v in old.items():
                 if v is not None:
