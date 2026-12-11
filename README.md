@@ -79,6 +79,42 @@ data/
 
 5분·10분 단위 세부 기록은 최근 30일만 원본으로 두고 매일 04:00 구간에 정리합니다. 정각 순위표와 곡별 기록은 계속 보관합니다. 수집에 실패한 시각의 값은 비워 두며 0이나 다른 시각 값으로 채우지 않습니다.
 
+## 사이트
+
+정적 사이트는 `site/` 폴더에 있습니다. 설치할 패키지나 빌드 과정이 없습니다.
+
+### 로컬 실행
+
+```
+git worktree add ../rescene-data origin/data
+python tools/dev_site.py --data ../rescene-data
+```
+
+- 주소는 http://localhost:8080/ 입니다. 다른 포트는 `--port`로 정합니다.
+- 데이터를 새로 받을 때는 다음 명령을 씁니다.
+
+```
+git -C ../rescene-data fetch origin data && git -C ../rescene-data checkout --detach origin/data
+```
+
+### 테스트
+
+```
+node --test site/tests/
+```
+
+### Cloudflare Pages 설정값
+
+| 항목 | 값 |
+|---|---|
+| 빌드 명령 | 없음 (비워 둡니다) |
+| 출력 폴더 | `site` |
+| 프로덕션 브랜치 | `main` |
+
+- `site/_headers`는 캐시와 보안 헤더를 정합니다.
+- pages.dev 사이트는 깃허브 raw의 데이터를 읽으므로, 수집 결과가 화면에 보이기까지 최대 약 5분 늦을 수 있습니다.
+- 데이터 주소는 `site/js/config.js`의 `DATA_BASE` 한 곳에서 정합니다. R2 계획에서 이 값을 바꿉니다.
+
 ## 깃허브에 올려 자동으로 돌리기
 
 수집은 깃허브 Actions가 맡습니다. 코드는 기본 브랜치에, 수집한 데이터는 `data` 브랜치에 저장됩니다. 아래 순서는 사용자의 깃허브 계정이 필요하므로 직접 진행합니다.
