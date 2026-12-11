@@ -89,3 +89,73 @@ test("hourText: 이상한 형식도 안전", () => {
   assert.equal(hourText("이상함"), "");
   assert.equal(hourText(undefined), "");
 });
+
+import { orderPredict } from "../js/lib/predictview.js";
+
+test("orderPredict: 예측 전에는 현재 순위 순서", () => {
+  const doc = { slots: { "30": null, "40": null, "50": null }, rows: [row(1), row(2), row(3)] };
+  const o = orderPredict(doc);
+  assert.equal(o.by, null);
+  assert.deepEqual(o.rows.map((r) => [r.key, r.pos]), [["s1", 1], ["s2", 2], ["s3", 3]]);
+});
+
+test("orderPredict: 가장 최근 예측(50>40>30)으로 정렬", () => {
+  const doc = { slots: { "30": slot(), "40": slot(), "50": null }, rows: [
+    row(1, { p30: 2, p40: 3 }), row(2, { p30: 1, p40: 1 }), row(3, { p30: 3, p40: 2 })] };
+  const o = orderPredict(doc);
+  assert.equal(o.by, "40");
+  assert.deepEqual(o.rows.map((r) => [r.key, r.pos]), [["s2", 1], ["s3", 2], ["s1", 3]]);
+});
+
+test("orderPredict: 예측을 다 받았는데 남는 빈자리는 알 수 없음 줄", () => {
+  const doc = { slots: { "30": slot(), "40": null, "50": null }, rows: [
+    row(1, { p30: 1 }), row(2, { p30: 4 }), row(3, { p30: 2 })] };
+  const o = orderPredict(doc);
+  const head = o.rows.slice(0, 4);
+  assert.deepEqual(head.map((r) => (r.unknown ? "?" + r.pos : r.key)), ["s1", "s3", "?3", "s2"]);
+  const u = head[2];
+  assert.equal(u.title, "알 수 없음");
+  assert.equal(u.rescene, false);
+  assert.equal(u.key, "unknown-3");
+  assert.equal(o.rows.length, 4);
+});
+
+test("orderPredict: 멜론이 예측을 주지 않은 곡은 알 수 없음으로 지금 순위와 가까운 빈자리에", () => {
+  const doc = { slots: { "30": slot(), "40": null, "50": null }, rows: [
+    row(1, { p30: 1 }), row(2), row(3, { p30: 2 }), row(4, { p30: 4 })] };
+  const o = orderPredict(doc);
+  assert.deepEqual(o.rows.slice(0, 4).map((r) => [r.key, r.pos, r.guess]),
+    [["s1", 1, false], ["s3", 2, false], ["s2", 3, true], ["s4", 4, false]]);
+});
+
+test("orderPredict: 가까운 빈자리가 없으면 예측 없는 곡은 지금 순위 자리에 두고 빈자리 하나를 그 곡 몫으로 뺀다", () => {
+  const rows = [];
+  for (let i = 1; i <= 20; i++) rows.push(row(i, i === 3 ? {} : { p30: i < 3 ? i : i === 20 ? 3 : i }));
+  // 20위 곡이 3위로 예측, 3위 곡은 예측 없음 -> 빈자리는 20위 하나(3위에서 17칸)
+  const o = orderPredict({ slots: { "30": slot(), "40": null, "50": null }, rows });
+  assert.equal(o.rows.length, 20);
+  assert.equal(o.rows.filter((r) => r.unknown).length, 0);
+  const g = o.rows.find((r) => r.guess);
+  assert.equal(g.key, "s3");
+  assert.equal(o.rows.indexOf(g), 3); // 예측 3위 곡 바로 다음
+});
+
+test("orderPredict: 받는 중이면 빈자리를 채우지 않고 예측 없는 곡은 맨 아래", () => {
+  const doc = { slots: { "30": slot({ complete: false }), "40": null, "50": null }, rows: [
+    row(1, { p30: 1 }), row(2), row(3, { p30: 3 })] };
+  const o = orderPredict(doc);
+  assert.deepEqual(o.rows.map((r) => [r.key, r.pos]), [["s1", 1], ["s3", 3], ["s2", null]]);
+});
+
+test("orderPredict: 축소 모드에서 30위 밖 곡은 알 수 없음이 아니라 맨 아래", () => {
+  const rows = [row(1, { p30: 2 }), row(2, { p30: 1 }), row(31), row(3)];
+  const doc = { slots: { "30": slot({ mode: "reduced" }), "40": null, "50": null }, rows };
+  const o = orderPredict(doc);
+  assert.deepEqual(o.rows.map((r) => [r.key, r.pos, r.guess]),
+    [["s2", 1, false], ["s1", 2, false], ["s3", 3, true], ["s31", null, false]]);
+});
+
+test("orderPredict: 같은 예측 순위가 둘이면 현재 순위가 높은 곡 먼저", () => {
+  const doc = { slots: { "30": slot(), "40": null, "50": null }, rows: [row(1, { p30: 2 }), row(2, { p30: 1 }), row(3, { p30: 2 })] };
+  assert.deepEqual(orderPredict(doc).rows.slice(0, 3).map((r) => r.key), ["s2", "s1", "s3"]);
+});

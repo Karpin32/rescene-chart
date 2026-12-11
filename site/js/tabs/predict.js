@@ -1,7 +1,7 @@
 // 예측(30분·40분·50분) 탭: TOP100 100곡의 예측 표와 예측 적중 기록 카드.
 import { albumImg, renderTable } from "../ui.js";
 import { basis } from "../lib/format.js";
-import { predictRows, notice, hitText, hitRows, hourText } from "../lib/predictview.js";
+import { orderPredict, notice, hitText, hitRows, hourText } from "../lib/predictview.js";
 
 const SHOW = 10; // 적중 카드에서 처음 보여 주는 줄 수
 
@@ -14,10 +14,10 @@ function el(tag, cls, text) {
   return e;
 }
 
-function predictCell(m) {
+function predictCell(m, by) {
   return {
     label: `${m}분`,
-    cls: "c-pred num",
+    cls: "c-pred num" + (m === by ? " c-by" : ""),
     render: (r) => {
       const v = r["p" + m];
       if (v !== null) return String(v);
@@ -26,11 +26,13 @@ function predictCell(m) {
   };
 }
 
-const COLUMNS = [
-  { label: "현재", cls: "c-rank", render: (r) => String(r.rank) },
-  predictCell("30"),
-  predictCell("40"),
-  predictCell("50"),
+// by: 정렬 기준 분("30"|"40"|"50") 또는 null(예측 전, 현재 순위 순서)
+const columns = (by) => [
+  ...(by ? [{ label: `${by}분 예측`, cls: "c-rank c-pos", render: (r) => (r.guess ? el("span", "pos-unknown", "알 수 없음") : r.pos == null ? "-" : String(r.pos)) }] : []),
+  { label: "현재", cls: "c-rank", render: (r) => (r.rank == null ? "-" : String(r.rank)) },
+  predictCell("30", by),
+  predictCell("40", by),
+  predictCell("50", by),
   { label: "변동", cls: "c-change", render: (r) => el("span", "chg " + r.move.dir, r.move.text) },
   { label: "", cls: "c-art", render: (r) => albumImg(r.art, r.title) },
   {
@@ -103,9 +105,10 @@ function paint() {
   c.note.textContent = msg;
   c.note.hidden = !msg;
   c.predBasis.textContent = doc.target_time ? basis(doc.target_time, "predict") : "";
-  renderTable(c.tableBox, COLUMNS, predictRows(doc), {
+  const o = orderPredict(doc);
+  renderTable(c.tableBox, columns(o.by), o.rows, {
     key: (r) => r.key,
-    rowClass: (r) => (r.rescene ? "row-rescene" : ""),
+    rowClass: (r) => (r.unknown ? "row-unknown" : r.rescene ? "row-rescene" : ""),
   });
   paintHits(doc);
 }
