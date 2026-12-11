@@ -1,0 +1,192 @@
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+
+from collector import live
+from collector.store import Store
+from collector.timeutil import KST, fmt
+
+SONGS = [
+    {"key": "meme", "title": "밈", "melon_ids": ["B"], "bugs_ids": [], "flo_ids": [], "spotify_ids": []},
+]
+
+
+def kst(*a):
+    return datetime(*a, tzinfo=KST)
+
+
+def entry(rank, sid, title="t", **kw):
+    return {"rank": rank, "song_id": sid, "title": title, "artist": "가수", "artist_ids": [],
+            "rank_change": 0, "is_new": False, **kw}
+
+
+def top100(rank_time, entries):
+    return {"chart": "melon_top100", "rank_time": rank_time, "entries": entries}
+
+
+def pred(slot, rows, **kw):
+    return {"slot": slot, "mode": "full", "complete": True, "requested": 100, "targets": 100,
+            "failed": 0, "top100_time": None, "rows": rows, **kw}
+
+
+def prow(rank, sid, listeners, prediction):
+    return {"rank": rank, "song_id": sid, "listeners": listeners, "prediction": prediction,
+            "recent_time": None}
+
+
+class LiveTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = Store(self._tmp.name)
+
+    def put_top(self, rank_time, entries):
+        self.store.save_snapshot(top100(rank_time, entries))
+
+    def put_pred(self, day, name, doc):
+        self.store.write_json(f"predict/{day}/{name}.json", doc)
+
+    def test_top100_joins_listeners_and_rescene(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A", album_img="http://x/a.jpg"), entry(2, "B")])
+        self.put_pred("2026-12-11", "20-30", pred("2026-12-11T20:30+09:00",
+                                                  [prow(1, "A", 3905, 1), prow(2, "B", 100, 2)]))
+        doc = live.build_top100(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertEqual(doc["rank_time"], "2026-12-11T20:00+09:00")
+        self.assertEqual(doc["listeners_time"], "2026-12-11T20:30+09:00")
+        self.assertEqual(doc["entries"][0]["listeners"], 3905)
+        self.assertEqual(doc["entries"][0]["album_img"], "http://x/a.jpg")
+        self.assertIsNone(doc["entries"][0]["rescene_key"])
+        self.assertEqual(doc["entries"][1]["rescene_key"], "meme")
+
+    def test_listeners_before_30_use_previous_hour_50(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        self.put_pred("2026-12-11", "19-50", pred("2026-12-11T19:50+09:00", [prow(1, "A", 7, 1)]))
+        doc = live.build_top100(kst(2026, 12, 11, 20, 5), self.store, SONGS)
+        self.assertEqual(doc["listeners_time"], "2026-12-11T19:50+09:00")
+        self.assertEqual(doc["entries"][0]["listeners"], 7)
+
+    def test_listeners_missing_song_is_none(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A"), entry(2, "B")])
+        self.put_pred("2026-12-11", "20-30", pred("2026-12-11T20:30+09:00", [prow(1, "A", 0, 1)]))
+        doc = live.build_top100(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertEqual(doc["entries"][0]["listeners"], 0)
+        self.assertIsNone(doc["entries"][1]["listeners"])
+
+    def test_old_snapshot_without_album_img(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        doc = live.build_top100(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertIsNone(doc["entries"][0]["album_img"])
+        self.assertIsNone(doc["listeners_time"])
+
+    def test_top100_five_and_hot100_five(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A", "제목A")])
+        self.store.write_json("five_top/2026-12-11/21.json", {
+            "five_time": "21", "slot": "2026-12-11T20:35+09:00",
+            "songs": [{"rank": 1, "song_id": "A", "score": 3.63, "points": [3.95]},
+                      {"rank": 2, "song_id": "Z", "score": 1.0, "points": [1.0]}]})
+        self.store.write_json("five/2026-12-11.json", [
+            {"rank_time": "2026-12-11T20:30+09:00", "songs": [], "x": 1},
+            {"rank_time": "2026-12-11T20:35+09:00", "songs": [{"rank": 1, "song_id": "H"}], "x": 2}])
+        doc = live.build_top100(kst(2026, 12, 11, 20, 35), self.store, SONGS)
+        self.assertEqual(doc["five"]["five_time"], "21")
+        self.assertEqual(doc["five"]["songs"][0]["title"], "제목A")
+        self.assertIsNone(doc["five"]["songs"][1]["title"])
+        self.assertEqual(doc["hot100_five"], {"rank_time": "2026-12-11T20:35+09:00",
+                                              "songs": [{"rank": 1, "song_id": "H"}]})
+
+    def test_top100_none_when_no_snapshot(self):
+        self.assertIsNone(live.build_top100(kst(2026, 12, 11, 20, 35), self.store, SONGS))
+
+    def test_predict_before_30_has_empty_slots(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        # 직전 시간 파일은 쓰지 않는다
+        self.put_pred("2026-12-11", "19-50", pred("2026-12-11T19:50+09:00", [prow(1, "A", 7, 1)]))
+        doc = live.build_predict(kst(2026, 12, 11, 20, 10), self.store, SONGS)
+        self.assertEqual(doc["target_time"], "2026-12-11T21:00+09:00")
+        self.assertEqual(doc["top100_time"], "2026-12-11T20:00+09:00")
+        self.assertEqual(doc["slots"], {"30": None, "40": None, "50": None})
+        self.assertTrue(all(r["p30"] is None for r in doc["rows"]))
+
+    def test_predict_merges_30_40(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A"), entry(2, "B")])
+        self.put_pred("2026-12-11", "20-30", pred("2026-12-11T20:30+09:00",
+                                                  [prow(1, "A", 1, 2), prow(2, "B", 1, 5)]))
+        self.put_pred("2026-12-11", "20-40", pred("2026-12-11T20:40+09:00", [prow(1, "A", 1, 1)],
+                                                  complete=False, targets=60))
+        doc = live.build_predict(kst(2026, 12, 11, 20, 45), self.store, SONGS)
+        a = doc["rows"][0]
+        self.assertEqual((a["p30"], a["p40"], a["p50"]), (2, 1, None))
+        self.assertFalse(doc["slots"]["40"]["complete"])
+        self.assertEqual(doc["slots"]["40"]["targets"], 60)
+        self.assertEqual(doc["slots"]["30"]["time"], "2026-12-11T20:30+09:00")
+        self.assertIsNone(doc["rows"][1]["p40"])
+        self.assertEqual(doc["rows"][1]["p30"], 5)
+
+    def _setup_hits(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A"), entry(2, "B", "비")])
+        self.store.write_json("charts/melon_top100/2026-12-11/20.json", top100(
+            "2026-12-11T20:00+09:00", [entry(1, "A"), entry(4, "B")]))
+        self.put_pred("2026-12-11", "19-50", pred("2026-12-11T19:50+09:00", [
+            prow(1, "A", 1, 1), prow(2, "B", 1, 3), prow(3, "C", 1, 50), prow(4, "D", 1, None)]))
+
+    def test_record_hits_counts_exact_within1_and_dropped(self):
+        self._setup_hits()
+        live.record_hits(kst(2026, 12, 11, 20, 5), self.store)
+        rec = self.store.read_json("predict_hits/2026-12.json", [])
+        self.assertEqual(rec[0]["hour"], "2026-12-11T20:00+09:00")
+        self.assertEqual((rec[0]["total"], rec[0]["exact"], rec[0]["within1"]), (3, 1, 2))
+        self.assertIn({"song_id": "C", "predicted": 50, "actual": None}, rec[0]["rows"])
+        self.assertNotIn("D", [r["song_id"] for r in rec[0]["rows"]])
+
+    def test_record_hits_once_per_hour(self):
+        self._setup_hits()
+        live.record_hits(kst(2026, 12, 11, 20, 5), self.store)
+        live.record_hits(kst(2026, 12, 11, 20, 10), self.store)
+        self.assertEqual(len(self.store.read_json("predict_hits/2026-12.json", [])), 1)
+
+    def test_record_hits_midnight_uses_previous_day_2350(self):
+        self.put_pred("2026-12-31", "23-50", pred("2026-12-31T23:50+09:00", [prow(1, "A", 1, 1)]))
+        self.put_top("2027-01-01T00:00+09:00", [entry(1, "A")])
+        live.record_hits(kst(2027, 1, 1, 0, 5), self.store)
+        rec = self.store.read_json("predict_hits/2027-01.json", [])
+        self.assertEqual(len(rec), 1)
+        self.assertEqual(rec[0]["exact"], 1)
+
+    def test_record_hits_skips_without_files(self):
+        live.record_hits(kst(2026, 12, 11, 20, 5), self.store)
+        self.assertEqual(self.store.read_json("predict_hits/2026-12.json", None), None)
+        # 예측만 있고 순위표가 없어도 기록하지 않는다
+        self.put_pred("2026-12-11", "19-50", pred("2026-12-11T19:50+09:00", [prow(1, "A", 1, 1)]))
+        live.record_hits(kst(2026, 12, 11, 20, 5), self.store)
+        self.assertEqual(self.store.read_json("predict_hits/2026-12.json", None), None)
+
+    def test_predict_hits_summary_24h_7d(self):
+        self.put_top("2026-12-02T10:00+09:00", [entry(1, "A", "제목")])
+        slot = kst(2026, 12, 2, 10, 5)
+
+        def line(dt, total):
+            return {"hour": fmt(dt), "total": total, "exact": total - 1, "within1": total,
+                    "rows": [{"song_id": "A", "predicted": 1, "actual": 2}]}
+        self.store.write_json("predict_hits/2026-11.json", [
+            line(kst(2026, 11, 25, 9, 0), 1000),   # 7일 밖
+            line(kst(2026, 11, 26, 11, 0), 10)])   # 7일 안(168h 전보다 나중)
+        self.store.write_json("predict_hits/2026-12.json", [
+            line(kst(2026, 12, 1, 9, 0), 20),      # 24h 밖, 7d 안
+            line(kst(2026, 12, 1, 11, 0), 30),     # 24h 안
+            line(kst(2026, 12, 2, 10, 0), 40)])    # 최근 줄
+        doc = live.build_predict(slot, self.store, SONGS)
+        h = doc["hits"]
+        self.assertEqual(h["last"]["hour"], "2026-12-02T10:00+09:00")
+        self.assertEqual(h["last"]["rows"][0]["title"], "제목")
+        self.assertEqual(h["h24"], {"hours": 2, "total": 70, "exact": 68, "within1": 70})
+        self.assertEqual(h["d7"], {"hours": 4, "total": 100, "exact": 96, "within1": 100})
+
+    def test_hits_empty(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        doc = live.build_predict(kst(2026, 12, 11, 20, 10), self.store, SONGS)
+        self.assertIsNone(doc["hits"]["last"])
+        self.assertEqual(doc["hits"]["h24"], {"hours": 0, "total": 0, "exact": 0, "within1": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()
