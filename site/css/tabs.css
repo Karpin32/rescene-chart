@@ -167,3 +167,5 @@
 .detail .big-num { font-size: 32px; }
 .detail .table.mini { font-size: 13px; }
 .rescene-layout .entry-label { min-width: 80px; }
+.rescene-table th.th-group { font-size: 18px; font-weight: 700; color: var(--text); }
+.rescene-table th.th-sub { font-size: 15px; }
