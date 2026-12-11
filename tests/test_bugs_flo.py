@@ -24,7 +24,8 @@ class BugsTest(unittest.TestCase):
         s = bugs.parse_realtime(read("bugs_realtime.html"))
         self.assertEqual(s["chart"], "bugs_realtime")
         self.assertEqual(len(s["entries"]), 100)
-        self.assertEqual(s["rank_time"], "2026-12-10T21:00+09:00")
+        # 실측(2026-12-11): datetime 속성은 집계 시작 시각(21:00), 화면 표기 <em>이 차트 시각(22:00)
+        self.assertEqual(s["rank_time"], "2026-12-10T22:00+09:00")
         e = s["entries"][0]
         self.assertEqual(e["song_id"], "33972776")
         self.assertEqual((e["rank"], e["rank_change"], e["is_new"]), (1, 0, False))
@@ -53,6 +54,18 @@ class BugsTest(unittest.TestCase):
 
     def test_bugs_zero_rank_is_error(self):
         h = read("bugs_realtime.html").replace("<strong>2</strong>", "<strong>0</strong>", 1)
+        with self.assertRaises(ParseError):
+            bugs.parse_realtime(h)
+
+
+    def test_bugs_time_uses_displayed_date_and_hour(self):
+        h = read("bugs_realtime.html")
+        h = h.replace('datetime="2026.12.10 21:00"', 'datetime="2026.12.10 23:00"', 1)
+        h = h.replace("2026.12.10\n\t\t\t\t\t\t<em>22:00</em>", "2026.12.11\n\t\t\t\t\t\t<em>00:00</em>", 1)
+        self.assertEqual(bugs.parse_realtime(h)["rank_time"], "2026-12-11T00:00+09:00")
+
+    def test_bugs_missing_displayed_time_is_error(self):
+        h = read("bugs_realtime.html").replace("<em>22:00</em>", "", 1)
         with self.assertRaises(ParseError):
             bugs.parse_realtime(h)
 

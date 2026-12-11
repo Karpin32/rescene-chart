@@ -32,7 +32,9 @@ def fixtures(day="2026.12.10", hour="22:00"):
     """
     top = re.sub(rb'class="year">\s*[\d.]+', b'class="year">' + day.encode(), raw("melon_top100.html"))
     top = re.sub(rb'class="hour">\s*[\d:]+', b'class="hour">' + hour.encode(), top)
-    bugs = re.sub(rb'datetime="[\d.]+ [\d:]+"', f'datetime="{day} {hour}"'.encode(), raw("bugs_realtime.html"), count=1)
+    bugs = re.sub(rb'(<time\b[^>]*datetime="[^"]*">\s*)[\d.]+(\s*<em>\s*)[\d:]+',
+                  lambda m: m.group(1) + day.encode() + m.group(2) + hour.encode(),
+                  raw("bugs_realtime.html"), count=1)
 
     def flo(d):
         d["data"]["basedOnUpdate"] = re.sub(r"\(\d{1,2}시 기준\)", f"({int(hour[:2])}시 기준)",

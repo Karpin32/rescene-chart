@@ -10,7 +10,8 @@ URL = "https://music.bugs.co.kr/chart/track/realtime/total"
 DAILY_URL = "https://m.bugs.co.kr/api/getChartTrack"  # POST 폼
 DAILY_FORM = {"period_tp": "day", "svc_type": "20152", "size": "100"}
 
-_TIME = re.compile(r'<time\b[^>]*datetime="(\d{4}\.\d{2}\.\d{2}) (\d{1,2}:\d{2})"')
+# 실측(2026-12-11): datetime 속성은 집계 시작 시각(한 시간 전)이고, 화면에 보이는 날짜·<em>시각이 차트 시각이다.
+_TIME = re.compile(r'<time\b[^>]*datetime="[^"]*">\s*(\d{4}\.\d{2}\.\d{2})\s*<em>\s*(\d{1,2}:\d{2})\s*</em>')
 _TR = re.compile(r'<tr\b([^>]*\browType="track"[^>]*)>(.*?)</tr>', re.S)
 _TAG = re.compile(r"<[^>]+>")
 
