@@ -368,6 +368,15 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(self.net.calls.count("realtime"), 1)
         self.assertNotIn(POLL_GAP, self.sleeps)
 
+    def test_hourly_no_poll_after_give_up_minute(self):
+        self.net.bodies.q["realtime"] = [rt_body("21:00")]
+        res = self.run_at(22, 15)
+        self.assertEqual(self.net.calls.count("realtime"), 1)
+        self.assertNotIn(POLL_GAP, self.sleeps)
+        for n in ("top100", "d100", "hourgraph"):
+            self.assertEqual(self.net.calls.count(n), 1, n)
+        self.assertIn("melon_realtime", res["failed"])
+
     def _first_report_target(self):
         snaps = {k: self.store.latest_snapshot(k) for k in REPORT_CHARTS}
         return select_report_targets(self.songs, snaps)[0]["song_id"]
@@ -375,7 +384,6 @@ class CollectTest(unittest.TestCase):
     def test_reports_poll_first_target_until_fresh(self):
         self.run_at(22, 0)
         first = self._first_report_target()
-        self.net.bodies[("report", first)] = report_body("22:20")
         self.net.bodies.q[("report", first)] = [report_body("22:20"), report_body("22:30")]
         self.net.bodies["report"] = report_body("22:30")
         self.urls.clear()

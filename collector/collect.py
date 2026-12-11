@@ -150,6 +150,7 @@ class _Run:
                 return None
             data = got["data"]
             if (_kst(data["rank_time"]) >= hour or polls >= HOURLY_POLLS or hour.hour in DAWN_HOURS
+                    or self.slot.minute >= GIVE_UP_MINUTE
                     or self.client.remaining("melon") < POLL_RESERVE):
                 return data
             polls += 1
