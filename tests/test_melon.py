@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import unittest
 
 from collector.sources import ParseError, melon
@@ -162,6 +163,18 @@ class MelonParseTest(unittest.TestCase):
             d["response"]["CHARTLIST"][0]["CURRANK"] = bad
             with self.assertRaises(ParseError, msg=bad):
                 parse_song_list(d, "melon_realtime", "CHARTLIST")
+
+    def test_top100_album_img(self):
+        snap = parse_top100_html(read("melon_top100.html"))
+        first = snap["entries"][0]
+        self.assertEqual(first["album_img"],
+            "https://cdnimg.melon.co.kr/cm2/album/images/137/44/621/13744621_20260617115134_500.jpg/melon/resize/120/quality/80/optimize")
+        self.assertTrue(all(e["album_img"].startswith("https://cdnimg.melon.co.kr/") for e in snap["entries"]))
+
+    def test_top100_album_img_missing_is_none(self):
+        html = read("melon_top100.html")
+        html = re.sub(r'<img onerror="WEBPOCIMG[^>]*>', "", html, count=1)
+        self.assertIsNone(parse_top100_html(html)["entries"][0]["album_img"])
 
     def test_top100_html_duplicate_rank_is_error(self):
         html = read("melon_top100.html")

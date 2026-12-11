@@ -113,11 +113,13 @@ def parse_top100_html(html: str) -> dict:
         if not ids:
             raise ParseError("가수 없음")
         change, is_new = _top100_change(body)
+        img = re.search(r'<img [^>]*src="(https://cdnimg\.melon\.co\.kr/[^"]+)"', body)
         entries.append({
             "rank": int(rk.group(1)), "song_id": song_id,
             "title": htmllib.unescape(_TAG.sub("", title.group(1))).strip(),
             "artist": ", ".join(names), "artist_ids": ids,
-            "rank_change": change, "is_new": is_new})
+            "rank_change": change, "is_new": is_new,
+            "album_img": img.group(1) if img else None})
     return {"chart": "melon_top100", "rank_time": rank_time, "entries": check_table(entries)}
 
 

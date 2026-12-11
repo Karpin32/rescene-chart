@@ -12,6 +12,10 @@ DELAYED_AFTER_MINUTES = 20
 DAILY_DELAYED_AFTER_MINUTES = 90
 DAILY_KEYS = frozenset({"melon_daily", "genie_daily", "vibe_today", "bugs_daily", "apple_kr",
                         "spotify_kr_daily"})
+# 정각(한 시간에 한 번 확인) 출처는 80분까지 정상으로 본다
+HOURLY_DELAYED_AFTER_MINUTES = 80
+HOURLY_KEYS = frozenset({"melon_top100", "melon_realtime", "melon_hot100_d100", "melon_hot100_graph",
+                         "melon_chart_graph", "genie_realtime", "bugs_realtime", "flo_24h"})
 
 _EMPTY = {"last_success": None, "last_failure": None, "failing_since": None,
           "consecutive_failures": 0, "blocked_until": None, "last_error": None}
@@ -74,6 +78,14 @@ class Status:
     def can_request(self, site: str) -> bool:
         return not self._is_blocked(self._all().get(site) or {})
 
+    @staticmethod
+    def _limit(site: str) -> int:
+        if site in DAILY_KEYS:
+            return DAILY_DELAYED_AFTER_MINUTES
+        if site in HOURLY_KEYS:
+            return HOURLY_DELAYED_AFTER_MINUTES
+        return DELAYED_AFTER_MINUTES
+
     def summary(self) -> dict:
         now = self.clock()
         out = {}
@@ -83,8 +95,7 @@ class Status:
             last = _parse(rec.get("last_success"))
             if self._is_blocked(rec):
                 st = "blocked"
-            elif last is None or now - last > timedelta(
-                    minutes=DAILY_DELAYED_AFTER_MINUTES if site in DAILY_KEYS else DELAYED_AFTER_MINUTES):
+            elif last is None or now - last > timedelta(minutes=self._limit(site)):
                 st = "delayed"
             else:
                 st = "ok"
