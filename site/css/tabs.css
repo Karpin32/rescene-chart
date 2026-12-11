@@ -60,3 +60,32 @@
 }
 .predict-card .c-song { width: 100%; }
 .predict-card .c-pred { text-align: center; }
+
+/* 일간 이용자 */
+.users-body { display: grid; gap: var(--gap); }
+.gap-card .card-head { margin-bottom: 8px; }
+.gap-list { display: flex; gap: 24px; flex-wrap: wrap; }
+.gap-item { display: flex; gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.gap-label { color: var(--text-dim); font-size: 13px; font-weight: 600; }
+.gap-sub { font-size: 13px; color: var(--text-dim); margin: 14px 0 6px; }
+.user-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.user-card.is-rescene { border: 2px solid var(--accent); }
+.user-head { display: flex; gap: 12px; margin-bottom: 12px; }
+.user-head .art { width: 64px; height: 64px; flex: none; }
+.user-info { min-width: 0; }
+.user-rank { font-size: 12px; font-weight: 700; color: var(--accent); }
+.user-peak, .user-period { font-size: 12px; color: var(--text-dim); }
+.c-hour { white-space: nowrap; }
+.row-dawn td { background: var(--dawn); }
+.demo { margin-top: 14px; }
+.demo h3 { font-size: 12px; color: var(--text-dim); margin: 10px 0 4px; }
+.demo-none { font-size: 13px; color: var(--text-dim); margin: 0; }
+.bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.bar-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; font-size: 12px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.seg-f { background: var(--up); } .seg-m { background: var(--down); }
+.seg-a0 { background: #a78bfa; } .seg-a1 { background: #7c5cf0; } .seg-a2 { background: #5b3fd1; }
+.seg-a3 { background: #3e8f8a; } .seg-a4 { background: #c9902b; } .seg-a5 { background: #8a8499; }
+@media (max-width: 899px) {
+  .user-cards { grid-template-columns: 1fr; }
+}
