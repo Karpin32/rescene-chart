@@ -2,12 +2,11 @@ import json
 import os
 import unittest
 
-from collector.sources import ParseError
+from collector.sources import ParseError, melon
 from collector.sources.melon import (
     parse_five_graph, parse_hour_graph, parse_report, parse_song_list,
     parse_top100_html, five_graph_url, report_url, TOP100_HTML, REALTIME,
     HOT100_D100, HOUR_GRAPH)
-from collector.sources import melon
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -198,10 +197,6 @@ class MelonParseTest(unittest.TestCase):
             parse_top100_html(None)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ChartGraphTest(unittest.TestCase):
     def test_chart_graph_users_and_ratios(self):
         g = melon.parse_chart_graph(read_json("melon_chart_graph.json"))
@@ -236,3 +231,20 @@ class TopFiveTest(unittest.TestCase):
         self.assertEqual(f["songs"][0]["score"], 4.08501)
         self.assertEqual(len(f["songs"][0]["points"]), 10)
         self.assertNotIn("\ufffd", json.dumps(f, ensure_ascii=False))
+
+    def test_top_five_keeps_raw_five_time(self):
+        f = melon.parse_top_five(read_json("melon_top_five.json"))
+        self.assertEqual(f["five_time"], "19")
+        d = read_json("melon_top_five.json")
+        del d["response"]["FIVETIME"]
+        self.assertIsNone(melon.parse_top_five(d)["five_time"])
+
+    def test_top_five_empty_list_is_parse_error(self):
+        d = read_json("melon_top_five.json")
+        d["response"]["GRAPHDATALIST"] = []
+        with self.assertRaises(ParseError):
+            melon.parse_top_five(d)
+
+
+if __name__ == "__main__":
+    unittest.main()

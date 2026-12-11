@@ -177,6 +177,7 @@ class HangGuardTest(unittest.TestCase):
         self.assertEqual(arm.call_count, 2)
         self.assertEqual(cancel.call_count, 2)
         arm.assert_called_with(runmod.SLOT_WATCHDOG_SECONDS, exit=False)
+        self.assertEqual(runmod.SLOT_WATCHDOG_SECONDS, 280)  # 예측 배치 예산(200초) + 여유
 
 
 if __name__ == "__main__":

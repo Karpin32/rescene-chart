@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from collector.daily import run_daily
 from collector.http import BlockedError, CapReached, FetchError, SITE_OF
 from collector.latest import build_latest
-from collector.select import CHARTS as REPORT_CHARTS, select_predict_targets, select_report_targets
+from collector.select import CHARTS as REPORT_CHARTS, select_predict_targets, select_report_targets, top100_usable
 from collector.songs import RESCENE_ARTIST_ID, best_rank, match_entry, song_by_melon_id
 from collector.sources import ParseError, bugs, flo, genie, melon
 from collector.timing import Timing
@@ -43,9 +43,10 @@ DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 �
 POLL_GAP = 5       # 갱신 전이면 같은 구간 안에서 이만큼(초) 쉬고 다시 확인
 HOURLY_POLLS = 8   # 정각 확인 재요청 최대 횟수
 REPORT_POLLS = 4   # 리포트 확인 재요청 최대 횟수
-GRAPH_POLLS = 6    # 1~3위 이용자수 그래프 확인 재요청 최대 횟수
+GRAPH_POLLS = 6    # 1~3위 이용자수 그래프 확인 재요청 최대 횟수(한 구간)
+GRAPH_POLLS_PER_HOUR = 6  # 이용자수 그래프 재확인 시간당 상한(http_state.json의 _graph_polls). 한 시간 요청은 최대 약 9회
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
-# 재확인(정각·리포트 합계) 시간당 총량 상한. 설계 최대 94회 + 35 (멜론 상한 450 계산은 http.py 주석).
+# 재확인(정각·리포트·이용자수 그래프 합계) 시간당 총량 상한. 설계 최대 94회 + 35 (멜론 상한 450 계산은 http.py 주석).
 # 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
 MAX_POLLS_PER_HOUR = 35
 # 30·40·50분 구간의 TOP100 100곡 리포트 배치
@@ -54,9 +55,9 @@ PREDICT_LIMIT_FULL = 100
 PREDICT_LIMIT_REDUCED = 30
 PREDICT_STATE = "predict_state.json"
 PREDICT_REDUCED_MINUTES = 120  # 차단 뒤 쉬는 시간 60분 + 60분
-PREDICT_BUDGET_SECONDS = 200 # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
-PREDICT_RESERVE = 20          # 멜론 남은 한도가 이 값 미만이면 멈춘다
-PREDICT_SAVE_EVERY = 20       # 행이 이만큼 늘 때마다 중간 저장
+PREDICT_BUDGET_SECONDS = 200  # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
+PREDICT_RESERVE = 20           # 멜론 남은 한도가 이 값 미만이면 멈춘다
+PREDICT_SAVE_EVERY = 20        # 행이 이만큼 늘 때마다 중간 저장
 
 
 def _kst(s: str) -> datetime:
@@ -120,6 +121,8 @@ class _Run:
             self.res["skipped"].append(name)
         except BlockedError as e:
             self.status.blocked(site, str(e))
+            if site == "melon":  # 어느 멜론 작업이든 차단되면 다음 예측 배치를 줄인다
+                self._record_predict_block()
             if job_key:
                 self.status.fail(job_key, _short(e))
             self.res["failed"].append(name)
@@ -272,20 +275,28 @@ class _Run:
         hour = self.slot.replace(minute=0, second=0, microsecond=0)
         if self.store.has_chart_graph(hour):
             return
+        if self.slot.minute < 5:  # 값이 올라오기 전이라 요청하지 않는다
+            self.res["skipped"].append("melon_chart_graph:early")
+            return
         self.attempt("melon_chart_graph", "melon", lambda: self._chart_graph_run(hour),
                      job_key="melon_chart_graph")
 
     def _chart_graph_run(self, hour: datetime) -> None:
-        """이번 정각 값이 올 때까지 같은 구간 안(:05 이후)에서 다시 받는다. 새벽에도 값이 바뀌므로 새벽 예외는 없다."""
+        """이번 정각 값이 올 때까지 같은 구간 안에서 다시 받는다(:05 이상). 새벽에도 값이 바뀌므로 새벽 예외는 없다.
+
+        GIVE_UP_MINUTE 이후는 한 번만 받는다. 재확인은 _can_poll과 시간당 GRAPH_POLLS_PER_HOUR를 모두 지킨다.
+        """
         polls = 0
         while True:
             g = melon.parse_chart_graph(self.client.get_json(melon.CHART_GRAPH))
             got = _kst(g["rank_time"]).replace(minute=0)  # 시 단위로 비교
             self._seen("melon_chart_graph", hour, got >= hour)
-            if (got >= hour or self.slot.minute < 5 or polls >= GRAPH_POLLS or not self._can_poll()):
+            if (got >= hour or self.slot.minute >= GIVE_UP_MINUTE or polls >= GRAPH_POLLS
+                    or self.client.graph_polls_this_hour() >= GRAPH_POLLS_PER_HOUR or not self._can_poll()):
                 break
             polls += 1
             self.client.count_poll()
+            self.client.count_graph_poll()
             self.client.sleep(POLL_GAP)
         self.status.ok("melon")
         if got == hour:
@@ -353,48 +364,54 @@ class _Run:
                 or self.client.remaining("melon") < PREDICT_RESERVE
                 or not self.status.can_request("melon"))
 
-    def _predict_mode(self, now: datetime) -> str:
-        """오늘(KST) 배치 중 차단이 2회 이상이면 오늘 끝까지, 1회면 차단 시각 + 쉬는 시간 60분 + 60분까지 reduced."""
+    def _blocked_times(self) -> list:
+        """predict_state.json의 blocked_at 중 읽을 수 있는 항목만 [(원문, 시각)]으로. 최상위가 dict가 아니면 빈 상태."""
         state = self.store.read_json(PREDICT_STATE, {})
-        today = now.astimezone(KST).date()
-        blocked = []
-        for s in state.get("blocked_at") or []:
+        items = state.get("blocked_at") if isinstance(state, dict) else None
+        out = []
+        for s in items if isinstance(items, list) else []:
             try:
-                b = _kst(s)
+                out.append((s, _kst(s)))
             except (ValueError, TypeError):
                 continue
-            if b.astimezone(KST).date() == today:
-                blocked.append(b)
-        if len(blocked) >= 2:
+        return out
+
+    def _predict_mode(self, now: datetime) -> str:
+        """오늘(KST) 차단이 2회 이상이면 오늘 끝까지, 차단 시각 + 120분(쉬는 시간 60분 + 60분) 안이면 날짜와 상관없이 reduced."""
+        blocked = [b for _, b in self._blocked_times()]
+        today = now.astimezone(KST).date()
+        if sum(b.astimezone(KST).date() == today for b in blocked) >= 2:
             return "reduced"
-        if blocked and now < blocked[0] + timedelta(minutes=PREDICT_REDUCED_MINUTES):
+        if any(now < b + timedelta(minutes=PREDICT_REDUCED_MINUTES) for b in blocked):
             return "reduced"
         return "full"
 
     def _record_predict_block(self) -> None:
-        """100곡 배치 중 차단 시각을 기록한다. 이틀 넘은 기록은 정리한다. 기록 실패가 수집을 막지 않게 한다."""
+        """멜론 차단 시각을 기록한다. 이틀 넘은 기록은 정리한다. 기록 실패는 수집을 막지 않고 결과에 남긴다."""
         try:
             now = self.client.clock()
-            state = self.store.read_json(PREDICT_STATE, {})
-            keep = [s for s in state.get("blocked_at") or []
-                    if _kst(s).astimezone(KST).date() >= now.astimezone(KST).date() - timedelta(days=1)]
+            oldest = now.astimezone(KST).date() - timedelta(days=1)
+            keep = [s for s, b in self._blocked_times() if b.astimezone(KST).date() >= oldest]
             keep.append(fmt(now))
-            self.store.write_json(PREDICT_STATE, {"blocked_at": keep, "reduced_until": state.get("reduced_until")})
-        except Exception:
-            pass
+            self.store.write_json(PREDICT_STATE, {"blocked_at": keep})
+        except OSError:
+            self.res["failed"].append("predict_state")
 
     def _predict_batch(self, snaps: dict, top100: dict, rows: list) -> None:
         """TOP100 곡의 리포트를 받아 예측·감상자 수를 predict/ 파일에 저장한다. 차단 뒤에는 30곡으로 줄인다."""
         mode = self._predict_mode(self.slot)
         limit = PREDICT_LIMIT_FULL if mode == "full" else PREDICT_LIMIT_REDUCED
-        targets = select_predict_targets(self.songs, snaps, limit=limit)
-        prows, state = [], {"recent": None}
+        targets = select_predict_targets(self.songs, snaps, limit=limit, slot=self.slot)
+        top100_snap = snaps.get("melon_top100")
+        top100_time = top100_snap["rank_time"] if top100_usable(top100_snap, self.slot) else None
+        prows, state = [], {"recent": None, "failed": 0}
         start = self.client.requests_this_hour("melon")
 
         def save(complete: bool) -> None:
             self.store.save_predict(self.slot, {
                 "slot": fmt(self.slot), "recent_time": state["recent"], "mode": mode,
                 "complete": complete, "requested": max(0, self.client.requests_this_hour("melon") - start),
+                "targets": len(targets), "failed": state["failed"], "top100_time": top100_time,
                 "rows": list(prows)})
 
         complete, saved = True, 0
@@ -404,18 +421,16 @@ class _Run:
                 break
 
             def fn(t=t, i=i):
-                try:
-                    data = self._poll_report(t) if i == 0 else None
-                    r = self._report_one(t, top100, rows, data, prows)
-                except BlockedError:
-                    self._record_predict_block()
-                    raise
+                data = self._poll_report(t) if i == 0 else None
+                r = self._report_one(t, top100, rows, data, prows)
                 if state["recent"] is None:
                     state["recent"] = r["recent_time"]
             ok = self.attempt(f"reports:{t['song_id']}", "melon", fn, job_key="melon_reports")
-            if not ok and f"reports:{t['song_id']}" in self.res["skipped"]:
-                complete = False  # 한도 도달·차단으로 요청하지 못함
-                break
+            if not ok:
+                if f"reports:{t['song_id']}" in self.res["skipped"]:
+                    complete = False  # 한도 도달·차단으로 요청하지 못함
+                    break
+                state["failed"] += 1
             if len(prows) - saved >= PREDICT_SAVE_EVERY:
                 saved = len(prows)
                 save(False)
@@ -459,7 +474,7 @@ class _Run:
         now = r["recent_time"]
         pred = r["prediction"]["rank"] if r["prediction"] else None
         key = t.get("key")
-        if t["reason"] in ("rescene", "both") and key:
+        if t["reason"] in ("rescene", "both", "top100") and key:  # 상한 밖 리센느 곡도 곡별 기록은 남긴다
             if r["listeners"] is not None:
                 self.store.append_song_record(key, {"type": "listeners", "time": now, "listeners": r["listeners"]})
                 self.fresh["listeners"][key] = {"value": r["listeners"], "time": now}

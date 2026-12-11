@@ -269,11 +269,12 @@ def parse_chart_graph(data: dict) -> dict:
 
 @wrap_errors
 def parse_top_five(data: dict) -> dict:
-    """GRAPHRANK는 0부터 센다. 기준 시각은 응답에 없어 호출 측이 정한다."""
+    """GRAPHRANK는 0부터 센다. 기준 시각은 응답에 없어 호출 측이 정하고, FIVETIME의 뜻 미확정(실측 확인 예정)이라 원값만 five_time에 남긴다."""
     resp = _response(data)
     songs = []
     for g in _nonempty_list(resp.get("GRAPHDATALIST"), "GRAPHDATALIST"):
         songs.append({"rank": int(g["GRAPHRANK"]) + 1, "song_id": str(g["SONGID"]),
                       "score": float(g["LSTGRPCURSCORE"]),
                       "points": [_float_or_none(p["VAL"]) for p in g["GRAPHDATA"]]})
-    return {"chart": "melon_top_five", "songs": songs}
+    five_time = resp.get("FIVETIME")
+    return {"chart": "melon_top_five", "five_time": None if five_time is None else str(five_time), "songs": songs}

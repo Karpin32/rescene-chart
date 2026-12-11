@@ -246,7 +246,7 @@ def test_empty_list_is_parse_error(self):
 
 **Interfaces:**
 - Consumes: Task 4의 상수와 `save_predict`
-- Produces: `data/predict_state.json` = `{"blocked_at": [fmt, …], "reduced_until": fmt|None}`
+- Produces: `data/predict_state.json` = `{"blocked_at": [fmt, …]}`
 - 규칙 (설계 4.1):
   - 100곡 배치 중 `BlockedError`가 나면 `blocked_at`에 시각을 더한다. 남은 곡은 기존 `attempt`의 `can_request` 덕분에 요청하지 않는다. 지금까지 받은 것을 `complete: false`로 저장한다.
   - 모드 결정 (`_predict_mode(now) -> "full" | "reduced"`):

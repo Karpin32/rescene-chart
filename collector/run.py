@@ -19,7 +19,7 @@ LOCK_NAME = ".lock"
 LOCK_MAX_AGE = timedelta(hours=2)
 LOOP_DELAY = timedelta(seconds=3)
 SLOT = timedelta(minutes=5)
-SLOT_WATCHDOG_SECONDS = 240  # 구간 하나가 이보다 오래 걸리면 모든 스레드의 위치를 로그에 남긴다(멈춘 곳 진단용)
+SLOT_WATCHDOG_SECONDS = 280  # 구간 하나가 이보다 오래 걸리면 모든 스레드의 위치를 로그에 남긴다(멈춘 곳 진단용)
 AFTER_TIMEOUT_SECONDS = 180  # --after-slot 명령(커밋·푸시) 최대 실행 시간
 DEFAULT_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 

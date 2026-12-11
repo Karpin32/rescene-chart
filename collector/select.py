@@ -1,5 +1,10 @@
 """멜론 곡별 리포트를 조회할 곡 고르기."""
+from datetime import datetime, timedelta
+
 from collector.songs import match_entry
+from collector.timeutil import KST
+
+TOP100_MAX_AGE = timedelta(hours=2)  # 구간 직전 정각보다 이만큼 넘게 오래된 순위표로는 100곡을 돌리지 않는다
 
 CHARTS = ("melon_top100", "melon_realtime", "melon_hot100_d100")
 
@@ -48,14 +53,28 @@ def select_report_targets(songs, snaps, cap=10):
 
 
 
-def select_predict_targets(songs, snaps, limit):
+def top100_usable(snap, slot) -> bool:
+    """TOP100 순위표의 rank_time이 구간 시각의 직전 정각보다 2시간 넘게 오래되지 않았는가."""
+    if not snap:
+        return False
+    try:
+        t = datetime.fromisoformat(snap["rank_time"])
+    except (KeyError, ValueError, TypeError):
+        return False
+    t = t.replace(tzinfo=KST) if t.tzinfo is None else t.astimezone(KST)
+    hour = slot.astimezone(KST).replace(minute=0, second=0, microsecond=0)
+    return t >= hour - TOP100_MAX_AGE
+
+
+def select_predict_targets(songs, snaps, limit, slot=None):
     """기존 리포트 대상(리센느·TOP3)을 앞에 두고, TOP100 나머지 곡을 순위 순으로 붙인다.
 
     붙는 곡은 rank <= limit 인 곡이고 reason은 "top100"이다. 리센느·TOP3는 limit와 상관없이 늘 들어간다.
+    slot을 주면 오래된 순위표(top100_usable 아님)에서는 덧붙이지 않는다.
     """
     rows = select_report_targets(songs, snaps)
     top100 = snaps.get("melon_top100")
-    if not top100:
+    if not top100 or (slot is not None and not top100_usable(top100, slot)):
         return rows
     used = {r["song_id"] for r in rows}
     for e in sorted(top100["entries"], key=lambda e: e["rank"]):
