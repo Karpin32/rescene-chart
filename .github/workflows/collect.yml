@@ -2,6 +2,12 @@ name: 수집
 
 on:
   workflow_dispatch:
+    inputs:
+      force_squash:
+        description: "data 브랜치 기록을 날짜와 관계없이 지금 커밋 하나로 합치기 (수동 정리)"
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "7 */3 * * *"
 
@@ -21,10 +27,10 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
-      SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
-      SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
     steps:
+      - name: 시작 시각 기록
+        run: echo "RUN_STARTED_AT=$(date -u +%s)" >> "$GITHUB_ENV"
+
       - name: 코드 체크아웃
         uses: actions/checkout@v4
 
@@ -32,20 +38,29 @@ jobs:
         id: prep
         run: |
           REMOTE="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git ls-remote --exit-code --heads "$REMOTE" data > /dev/null 2>&1; then
+          # 종료 코드 0: 브랜치 있음, 2: 브랜치 없음. 그 밖(접속·인증 실패 등)은 새로 만들지 않고 멈춘다.
+          rc=0
+          git ls-remote --exit-code --heads "$REMOTE" data > /dev/null 2>&1 || rc=$?
+          if [ "$rc" -eq 0 ]; then
             git clone --quiet --branch data --single-branch "$REMOTE" data
             echo "existed=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$rc" -eq 2 ]; then
             echo "data 브랜치가 없어 새로 만듭니다."
             mkdir -p data
             git -C data init --quiet
             git -C data checkout --quiet --orphan data
             git -C data remote add origin "$REMOTE"
             echo "existed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::data 브랜치 확인 실패 (git ls-remote 종료 코드 ${rc}). 새 브랜치로 시작하지 않고 멈춥니다."
+            exit 1
           fi
 
-      - name: 주간 정리 (7일 지났을 때만)
+      - name: 주간 정리 (7일 지났을 때, 또는 수동 요청 시)
         if: steps.prep.outputs.existed == 'true'
+        continue-on-error: true
+        env:
+          FORCE: ${{ inputs.force_squash && '1' || '' }}
         run: bash .github/scripts/squash-data.sh
 
       - name: 파이썬 설치
@@ -54,10 +69,32 @@ jobs:
           python-version: "3.10"
 
       - name: 수집 루프 (330분)
+        id: loop
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
         run: python -m collector.run --loop --minutes 330 --data data --after-slot "bash .github/scripts/commit-data.sh"
 
+      - name: 마지막 푸시 재시도
+        if: ${{ !cancelled() }}
+        run: |
+          if [ ! -d data/.git ]; then
+            echo "data 폴더가 없어 건너뜁니다."
+            exit 0
+          fi
+          bash .github/scripts/commit-data.sh
+
       - name: 다음 실행 호출
-        if: always()
+        # 루프가 실패했거나 60분보다 짧게 끝났으면 부르지 않는다 (3시간 예약 실행이 복구)
+        if: ${{ !cancelled() && steps.loop.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run collect.yml --ref "${{ github.ref_name }}" || true
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          ELAPSED=$(( $(date -u +%s) - RUN_STARTED_AT ))
+          if [ "$ELAPSED" -lt 3600 ]; then
+            echo "실행이 60분보다 짧게 끝나(${ELAPSED}초) 다음 실행을 부르지 않습니다. 3시간 예약 실행이 다시 시작합니다."
+            exit 0
+          fi
+          gh workflow run collect.yml --ref "$REF_NAME" || true

@@ -1,10 +1,10 @@
 # 리센느 차트 수집기
 
-리센느(RESCENE) 음원 순위를 멜론·벅스·플로에서 모아 JSON 파일로 저장하는 수집기입니다. 파이썬 3.10 이상, 표준 라이브러리만 사용합니다(설치할 패키지 없음).
+리센느(RESCENE) 음원 순위를 멜론·벅스·플로·지니·바이브·애플 뮤직·스포티파이에서 모아(유튜브는 수동 입력) JSON 파일로 저장하는 수집기입니다. 파이썬 3.10 이상, 표준 라이브러리만 사용합니다(설치할 패키지 없음).
 
 ## 출처 표시와 라이선스
 
-- 이 저장소의 데이터와 사이트는 **멜론·벅스·플로의 데이터이며 각 서비스와 제휴 관계가 아닙니다.**
+- 이 저장소의 데이터와 사이트는 **멜론·벅스·플로·지니·바이브·애플 뮤직·스포티파이·유튜브(수동 입력)의 데이터이며 각 서비스와 제휴 관계가 아닙니다.**
 - 비영리로 운영하며, 음원사이트가 중단을 요청하면 바로 멈춥니다.
 - 외부 코드 고지는 `THIRD_PARTY_NOTICES.md`를 보세요.
 
@@ -15,7 +15,7 @@
 python -m collector.run --slot now
 python -m collector.run --slot 2026-12-10T22:00
 
-# 연속 실행: 다음 5분 구간 시작 + 12초마다 실행, N분이 지나면 종료
+# 연속 실행: 다음 5분 구간 시작 + 3초마다 실행, N분이 지나면 종료
 python -m collector.run --loop --minutes 50
 
 # 실제 접속 없이 tests/fixtures로 확인 (개발용)
@@ -52,10 +52,15 @@ data/
   latest.json              사이트 첫 화면용 최신 값 (곡별 순위·등락·감상자 수·예측, 출처 상태)
   status.json              출처별 마지막 성공·실패·차단 의심 상태
   alerts.json, alerts_state.json   알림 기록
-  http_state.json          접속 횟수·차단 휴식 상태
-  discovered_ids.json      차트에서 발견한 벅스·플로 곡 번호
+  http_state.json          사이트별 시간당 접속 횟수, 이번 시간 재확인 횟수(_polls)
+  daily_state.json         날짜 없는 일간(멜론·지니)의 직전 관측 시각과 내용 지문
+  discovered_ids.json      차트에서 발견한 플랫폼별 곡 번호(벅스·플로·지니·바이브·애플·스포티파이), _unmatched(사람이 확인할 리센느 곡)
   unregistered.json        미등록 리센느 곡
-  charts/<차트>/YYYY-MM-DD/HH.json   정각 순위표 (melon_top100, melon_realtime, melon_hot100_d100, bugs_realtime, flo_24h)
+  .gitignore               data 브랜치에서 .lock 제외
+  .squashed_at             마지막 주간 정리 시각 (깃허브 운영)
+  charts/<차트>/YYYY-MM-DD/HH.json   정각 순위표 (melon_top100, melon_realtime, melon_hot100_d100, bugs_realtime, flo_24h, genie_realtime)
+  charts/<차트>/YYYY-MM-DD/daily.json  일간 순위표 (melon_daily, genie_daily, vibe_today, bugs_daily, apple_kr, spotify_kr_daily). 날짜는 차트 기준일
+  manual/youtube_kr_weekly/<종료일>.json  유튜브 주간 순위 (직접 입력)
   hour_graph/YYYY-MM-DD/HH.json      멜론 HOT100 시간 그래프
   five/YYYY-MM-DD.json     멜론 HOT100 5분 그래프
   reports/<곡 번호>/YYYY-MM-DD.json  멜론 곡별 리포트 (10분)
@@ -83,7 +88,16 @@ data/
 - `collect.yml`은 330분 동안 5분 구간마다 수집하고, 구간이 끝날 때마다 `data/`를 `data` 브랜치에 커밋·푸시합니다(`.github/scripts/commit-data.sh`, 메시지 `data: <시각> [skip ci]`). 끝나기 직전에 스스로 다음 실행을 부르고, 3시간마다(`7 */3 * * *`) 도는 예약 실행이 끊긴 흐름을 다시 살립니다.
 - `.lock`은 data 브랜치에 커밋하지 않습니다(`data/.gitignore`). `http_state.json`(사이트별 요청 횟수)은 커밋해서 실행이 바뀌어도 시간당 한도가 이어집니다.
 - 주간 정리: 수집 실행이 시작될 때(`data` 브랜치가 이미 있을 때) `.github/scripts/squash-data.sh`가 `data/.squashed_at`(마지막 정리 시각)을 보고, 없거나 7일이 지났으면 기록을 현재 파일 그대로 커밋 하나로 합쳐 강제 푸시합니다. 수집이 쉬지 않고 이어져 같은 `concurrency` 그룹의 별도 예약 실행은 대기 중에 취소되기 때문에 수집 안에서 처리합니다.
-- `squash-data.yml`은 수동 정리용(Run workflow)입니다. `collect`와 같은 그룹이라 수집 실행이 이어지는 동안에는 대기하다가 **취소될 수 있습니다.** 취소되면 다음 수집 시작 때 자동 정리를 기다리세요.
+- 수동 정리: Actions 탭 > "수집" > Run workflow에서 **`force_squash`** 를 체크해 실행하면 날짜와 관계없이 그 실행 시작 때 정리합니다. 이미 수집이 돌고 있으면 그 실행이 끝난 뒤 시작합니다(같은 `concurrency` 그룹). 강제 푸시는 clone 시점 기준 `--force-with-lease`라 그사이 원격이 바뀌었으면 덮어쓰지 않고 정리 전 상태로 돌아갑니다. 정리 단계가 실패해도 수집은 계속됩니다.
+- 이어받기: 수집 루프가 정상으로 끝나고 실행이 60분 이상 돌았을 때만 다음 실행을 부릅니다. 루프가 실패했거나 일찍 끝났으면 부르지 않고 3시간 예약 실행이 다시 시작합니다. 루프 뒤에는 올리지 못한 커밋을 한 번 더 푸시합니다.
+- `data` 브랜치 확인이 접속·인증 오류로 실패하면 새 브랜치를 만들지 않고 그 실행을 멈춥니다(브랜치가 정말 없을 때만 새로 만듭니다).
+- 푸시가 연속 6회 실패하면 `[수집 문제] data 브랜치 푸시 연속 실패` 이슈를 한 번 엽니다(같은 제목의 열린 이슈가 있으면 새로 만들지 않음). 해결되면 이슈는 직접 닫습니다.
+
+### 운영 중단과 다시 켜기
+
+- **멈추기**: 저장소의 Actions 탭 > 왼쪽 목록의 **"수집"** > 오른쪽 위 `...` 메뉴 > **Disable workflow**. 예약 실행과 다음 실행 호출이 모두 멈춥니다. 지금 돌고 있는 실행도 바로 멈추려면 그 실행을 열어 **Cancel workflow run**을 누릅니다.
+- **다시 켜기**: 같은 곳에서 **Enable workflow**를 누른 뒤, Run workflow로 한 번 실행하면 바로 이어집니다(실행하지 않아도 다음 3시간 예약 시각에 시작).
+- 음원사이트가 중단을 요청하면 위 방법으로 바로 멈춥니다.
 
 ### 유튜브 주간 순위 입력
 
