@@ -90,10 +90,12 @@ a { color: inherit; text-decoration: none; }
     padding-bottom: env(safe-area-inset-bottom);
   }
   .tabbar a, .tabbar button {
-    flex: 1; padding: 14px 2px; text-align: center; font-size: 13px; font-weight: 600;
+    flex: 1; padding: 10px 2px; text-align: center; min-height: 52px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; font-weight: 600;
     color: var(--text-dim); background: none; border: 0;
   }
   .tabbar [aria-current="page"], .tabbar [aria-expanded="true"] { color: var(--accent); }
+  .tabbar .tab-sub { display: block; font-size: 10px; font-weight: 500; margin-top: 1px; }
   .more-sheet {
     position: fixed; right: 12px; bottom: 64px; z-index: 11; width: 200px;
     flex-direction: column; gap: 4px; padding: 8px;

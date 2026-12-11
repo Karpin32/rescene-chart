@@ -4,8 +4,8 @@ import { DATA_BASE } from "./config.js";
 const ROUTES = {
   "/": { key: "main", title: "메인" },
   "/rescene": { key: "rescene", title: "리센느" },
-  "/melon": { key: "melon", title: "멜론" },
-  "/predict": { key: "predict", title: "예측" },
+  "/melon": { key: "melon", title: "멜론차트" },
+  "/predict": { key: "predict", title: "예측(30분·40분·50분)" },
   "/users": { key: "users", title: "이용자" },
 };
 
