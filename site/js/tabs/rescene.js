@@ -82,9 +82,18 @@ function platformCell(row, chartKey) {
   return box;
 }
 
-// 실시간·일간이 다 있는 차트는 "멜론" 아래 "실시간 | 일간" 두 열로 나눈다.
+// 차트가 하나뿐인 곳의 종류(차트 이름 아래 줄에 적는다).
+const SINGLE_KIND = {
+  flo_24h: "24시간",
+  vibe_today: "일간",
+  spotify_kr_daily: "일간",
+  apple_kr: "일간",
+  youtube_kr_weekly: "주간",
+};
+
+// 차트 이름 아래 줄에 종류를 적는다. 실시간·일간이 다 있는 곳은 "실시간 | 일간" 두 열.
 function platformColumns([rt, daily, label]) {
-  if (!daily) return [{ label, cls: "c-plat", render: (r) => platformCell(r, rt) }];
+  if (!daily) return [{ group: label, label: SINGLE_KIND[rt] || "", cls: "c-plat", render: (r) => platformCell(r, rt) }];
   return [
     { group: label, label: "실시간", cls: "c-plat", render: (r) => platformCell(r, rt) },
     { group: label, label: "일간", cls: "c-plat c-daily", render: (r) => platformCell(r, daily) },
