@@ -155,6 +155,26 @@ class LiveTest(unittest.TestCase):
         self.assertIn({"song_id": "C", "predicted": 50, "actual": None}, rec[0]["rows"])
         self.assertNotIn("D", [r["song_id"] for r in rec[0]["rows"]])
 
+    def test_record_hits_saves_title_from_previous_hour_chart(self):
+        self._setup_hits()
+        self.store.write_json("charts/melon_top100/2026-12-11/19.json", top100(
+            "2026-12-11T19:00+09:00", [entry(1, "A", "가"), entry(50, "C", "차트밖곡")]))
+        live.record_hits(kst(2026, 12, 11, 20, 5), self.store)
+        rec = self.store.read_json("predict_hits/2026-12.json", [])
+        c = [r for r in rec[0]["rows"] if r["song_id"] == "C"][0]
+        self.assertIsNone(c["actual"])
+        self.assertEqual(c["title"], "차트밖곡")
+
+    def test_hits_summary_prefers_saved_title_and_handles_old_rows(self):
+        self.put_top("2026-12-02T10:00+09:00", [entry(1, "A", "기준제목")])
+        self.store.write_json("predict_hits/2026-12.json", [{
+            "hour": "2026-12-02T10:00+09:00", "total": 2, "exact": 0, "within1": 0,
+            "rows": [{"song_id": "Z", "title": "저장제목", "predicted": 5, "actual": None},
+                     {"song_id": "A", "predicted": 1, "actual": 2}]}])
+        rows = live.build_predict(kst(2026, 12, 2, 10, 5), self.store, SONGS)["hits"]["last"]["rows"]
+        self.assertEqual(rows[0]["title"], "저장제목")
+        self.assertEqual(rows[1]["title"], "기준제목")
+
     def test_record_hits_once_per_hour(self):
         self._setup_hits()
         live.record_hits(kst(2026, 12, 11, 20, 5), self.store)

@@ -184,7 +184,7 @@ def _hits_summary(slot, store, titles):
     if lines:
         x = lines[-1]
         last = {"hour": x["hour"], "total": x["total"], "exact": x["exact"], "within1": x["within1"],
-                "rows": [{"song_id": r["song_id"], "title": titles.get(str(r["song_id"])),
+                "rows": [{"song_id": r["song_id"], "title": r.get("title") or titles.get(str(r["song_id"])),
                           "predicted": r["predicted"], "actual": r["actual"]} for r in x.get("rows", [])]}
 
     def agg(hours):
@@ -212,6 +212,12 @@ def record_hits(slot: datetime, store) -> None:
     if not isinstance(snap, dict) or not isinstance(pred, dict):
         return
     actual = {str(e["song_id"]): e["rank"] for e in snap.get("entries", [])}
+    # 차트 밖 곡은 H시 순위표에 없어 이름이 비므로, 예측 대상이던 H-1시 순위표에서 제목을 찾아 함께 저장한다.
+    prev = store.read_json(_snap_rel(h - timedelta(hours=1)), None)
+    titles = {}
+    if isinstance(prev, dict):
+        titles = {str(e["song_id"]): e.get("title") for e in prev.get("entries", [])
+                  if isinstance(e, dict) and "song_id" in e}
     rows = []
     exact = within1 = 0
     for r in pred.get("rows", []):
@@ -223,7 +229,11 @@ def record_hits(slot: datetime, store) -> None:
         if a is not None:
             exact += p == a
             within1 += abs(p - a) <= 1
-        rows.append({"song_id": sid, "predicted": p, "actual": a})
+        row = {"song_id": sid, "predicted": p, "actual": a}
+        title = titles.get(sid)
+        if title:
+            row["title"] = title
+        rows.append(row)
     items.append({"hour": hour_s, "total": len(rows), "exact": exact, "within1": within1, "rows": rows})
     store.write_json(rel, items)
 
