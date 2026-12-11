@@ -43,6 +43,7 @@ DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 �
 POLL_GAP = 5       # 갱신 전이면 같은 구간 안에서 이만큼(초) 쉬고 다시 확인
 HOURLY_POLLS = 8   # 정각 확인 재요청 최대 횟수
 REPORT_POLLS = 4   # 리포트 확인 재요청 최대 횟수
+GRAPH_POLLS = 6    # 1~3위 이용자수 그래프 확인 재요청 최대 횟수
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
 # 재확인(정각·리포트 합계) 시간당 총량 상한. 설계 최대 94회 + 35 <= 멜론 상한 130.
 # 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
@@ -257,6 +258,37 @@ class _Run:
             ids.append(sid)
             self.store.write_json("discovered_ids.json", d)
 
+    # ---- 1~3위 24시간 이용자수 그래프 ----
+    def chart_graph(self) -> None:
+        hour = self.slot.replace(minute=0, second=0, microsecond=0)
+        if self.store.has_chart_graph(hour):
+            return
+        self.attempt("melon_chart_graph", "melon", lambda: self._chart_graph_run(hour),
+                     job_key="melon_chart_graph")
+
+    def _chart_graph_run(self, hour: datetime) -> None:
+        """이번 정각 값이 올 때까지 같은 구간 안(:05 이후)에서 다시 받는다. 새벽에도 값이 바뀌므로 새벽 예외는 없다."""
+        polls = 0
+        while True:
+            g = melon.parse_chart_graph(self.client.get_json(melon.CHART_GRAPH))
+            got = _kst(g["rank_time"]).replace(minute=0)  # 시 단위로 비교
+            self._seen("melon_chart_graph", hour, got >= hour)
+            if (got >= hour or self.slot.minute < 5 or polls >= GRAPH_POLLS or not self._can_poll()):
+                break
+            polls += 1
+            self.client.count_poll()
+            self.client.sleep(POLL_GAP)
+        self.status.ok("melon")
+        if got == hour:
+            self.store.save_chart_graph(g)
+            self.status.ok("melon_chart_graph")
+            self.res["done"].append("melon_chart_graph")
+        elif got > hour or self.slot.minute < GIVE_UP_MINUTE:
+            self.res["skipped"].append("melon_chart_graph:pending")  # 다음 구간에 다시 시도
+        else:
+            self.status.fail("melon_chart_graph", "stale")
+            self.res["failed"].append("melon_chart_graph")
+
     # ---- HOT100 5분 그래프 ----
     def five(self) -> None:
         g = melon.parse_five_graph(self.client.get_json(melon.five_graph_url(self.slot.minute)))
@@ -353,6 +385,8 @@ def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
         run.hourly()
     if "reports" in jobs:
         run.attempt("reports", "melon", run.reports, job_key="melon_reports")
+    if "hourly" in jobs:
+        run.chart_graph()
     if "five" in jobs:
         run.attempt("five", "melon", run.five, job_key="melon_five")
     if "daily_check" in jobs:

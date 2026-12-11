@@ -170,6 +170,13 @@ class StoreTest(unittest.TestCase):
         self.store.save_daily(snap("melon_daily", "2026-12-10T00:00+09:00"))
         self.assertIsNone(self.store.latest_snapshot("melon_daily"))
 
+    def test_chart_graph_saved_by_rank_hour(self):
+        g = {"chart": "melon_chart_graph", "rank_time": "2026-12-11T18:00+09:00", "x_labels": [], "songs": []}
+        self.store.save_chart_graph(g)
+        self.assertTrue(os.path.exists(self.p("users", "2026-12-11", "18.json")))
+        self.assertTrue(self.store.has_chart_graph(datetime(2026, 12, 11, 18, 0, tzinfo=KST)))
+        self.assertFalse(self.store.has_chart_graph(datetime(2026, 12, 11, 17, 0, tzinfo=KST)))
+
 
 if __name__ == "__main__":
     unittest.main()

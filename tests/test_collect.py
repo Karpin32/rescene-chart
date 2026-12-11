@@ -9,7 +9,7 @@ from unittest import mock
 from collector.alerts import Alerts
 from collector.collect import run_slot
 from collector.http import Client
-from collector.collect import MAX_POLLS_PER_HOUR, POLL_GAP, POLL_RESERVE
+from collector.collect import GRAPH_POLLS, MAX_POLLS_PER_HOUR, POLL_GAP, POLL_RESERVE
 from collector.offline import HOURLY, Net, edit_json, fixtures, raw, set_time
 from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
 from collector.songs import load_songs
@@ -51,6 +51,10 @@ def report_body(recent):
     def fn(d):
         d["response"]["RECENTTIME"] = recent
     return edit_json("melon_report.json", fn)
+
+
+def cg_body(hour, day="2026.12.11"):
+    return edit_json("melon_chart_graph.json", set_time(day, hour))
 
 
 class CollectTest(unittest.TestCase):
@@ -125,6 +129,7 @@ class CollectTest(unittest.TestCase):
 
     def test_hourly_no_update_at_dawn_is_not_failure(self):
         self.net.bodies = Seq(fixtures(hour="02:00"))
+        self.net.bodies["chart_graph"] = cg_body("03:00", day="2026.12.10")  # 이용자수 그래프는 새벽에도 갱신됨
         for m in (0, 5, 10):
             self.assertEqual(self.run_at(3, m)["failed"], [])
         res = self.run_at(3, 15)
@@ -512,6 +517,75 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(self.sleeps.count(POLL_GAP), 4)
         rep = self.read(f"reports/{first}/2026-12-10.json")
         self.assertEqual(rep[-1]["recent_time"], "2026-12-10T22:20+09:00")  # 횟수를 다 써도 받은 값 저장
+
+    # ---- 1~3위 이용자수 그래프 ----
+    def graph_slot_bodies(self):
+        """18시 구간용: 다른 차트는 18시 값이라 재확인 없이 지나가고, 그래프 응답은 각 테스트가 정한다."""
+        self.net.bodies = Seq(fixtures("2026.12.11", "18:00"))
+
+    def test_chart_graph_saved_at_05_slot(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00"), cg_body("18:00")]
+        res = self.run_at(18, 5, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), 2)
+        self.assertEqual(self.sleeps.count(POLL_GAP), 1)
+        self.assertTrue(self.exists("users/2026-12-11/18.json"))
+        self.assertIn("melon_chart_graph", res["done"])
+        self.assertIsNone(self.site("melon_chart_graph").get("last_error"))
+        tm = {r["item"]: r for r in self.read("timing/2026-12.json")}
+        self.assertEqual(tm["melon_chart_graph"]["stale_checks"], 1)
+
+    def test_chart_graph_pending_before_05(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00")]
+        res = self.run_at(18, 0, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), 1)
+        self.assertFalse(self.exists("users/2026-12-11/18.json"))
+        self.assertIn("melon_chart_graph:pending", res["skipped"])
+
+    def test_chart_graph_not_refetched_when_saved(self):
+        self.graph_slot_bodies()
+        self.run_at(18, 0, day=11)
+        self.assertTrue(self.exists("users/2026-12-11/18.json"))
+        self.net.calls.clear()
+        self.run_at(18, 5, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), 0)
+
+    def test_chart_graph_stale_after_15(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00")]
+        res = self.run_at(18, 15, day=11)
+        self.assertIn("melon_chart_graph", res["failed"])
+        self.assertEqual(self.site("melon_chart_graph")["consecutive_failures"], 1)
+        self.assertFalse(self.exists("users/2026-12-11/18.json"))
+
+    def test_chart_graph_poll_limit(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00")]
+        self.run_at(18, 5, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), GRAPH_POLLS + 1)
+        self.assertEqual(self.sleeps.count(POLL_GAP), GRAPH_POLLS)
+
+    def test_chart_graph_no_poll_when_poll_cap_reached(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_body("17:00")]
+        self.set_polls(MAX_POLLS_PER_HOUR, hour="2026-12-11T18")
+        self.run_at(18, 5, day=11)
+        self.assertEqual(self.net.calls.count("chart_graph"), 1)
+
+    def test_chart_graph_stale_at_dawn_too(self):
+        self.net.bodies = Seq(fixtures("2026.12.11", "03:00"))
+        self.net.bodies.q["chart_graph"] = [cg_body("02:00")]
+        res = self.run_at(3, 15, day=11)
+        self.assertIn("melon_chart_graph", res["failed"])
+
+    def test_chart_graph_runs_after_reports_before_five(self):
+        self.net.bodies["chart_graph"] = cg_body("22:00", day="2026.12.10")
+        self.net.bodies["report"] = report_body("22:10")
+        self.run_at(22, 10)
+        c = self.net.calls
+        self.assertLess(c.index("report"), c.index("chart_graph"))
+        self.assertLess(c.index("chart_graph"), c.index("five"))
 
     def test_slot_order(self):
         self.net.bodies["report"] = report_body("22:10")

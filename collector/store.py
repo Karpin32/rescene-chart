@@ -145,6 +145,14 @@ class Store:
         dt = hour.astimezone(KST)
         return os.path.exists(self._path(f"hour_graph/{dt:%Y-%m-%d}/{dt:%H}.json"))
 
+    def save_chart_graph(self, g: dict) -> None:
+        dt = _kst(g["rank_time"])
+        self.write_json(f"users/{dt:%Y-%m-%d}/{dt:%H}.json", g)
+
+    def has_chart_graph(self, hour: datetime) -> bool:
+        dt = hour.astimezone(KST)
+        return os.path.exists(self._path(f"users/{dt:%Y-%m-%d}/{dt:%H}.json"))
+
     def append_report(self, r: dict, slot: datetime) -> None:
         slot = slot.astimezone(KST)
         item = {**r, "slot": fmt(slot)}

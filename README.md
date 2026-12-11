@@ -64,6 +64,7 @@ data/
   charts/<차트>/YYYY-MM-DD/daily.json  일간 순위표 (melon_daily, genie_daily, vibe_today, bugs_daily, apple_kr, spotify_kr_daily). 날짜는 차트 기준일
   manual/youtube_kr_weekly/<종료일>.json  유튜브 주간 순위 (직접 입력)
   hour_graph/YYYY-MM-DD/HH.json      멜론 HOT100 시간 그래프
+  users/YYYY-MM-DD/HH.json  멜론 실시간 차트 1~3위 24시간 이용자수·성비·연령대·시간 그래프 (계속 보관)
   five/YYYY-MM-DD.json     멜론 HOT100 5분 그래프
   reports/<곡 번호>/YYYY-MM-DD.json  멜론 곡별 리포트 (10분)
   top3/YYYY-MM-DD.json     TOP3 곡 리포트
