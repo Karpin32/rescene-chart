@@ -153,9 +153,15 @@ function paintEntry() {
 
 function paintTable() {
   const c = ctx;
-  const rows = platformRows(c.store);
-  if (!rows.length) {
+  const all = platformRows(c.store);
+  if (!all.length) {
     c.tableBox.replaceChildren(el("p", "placeholder", "아직 받은 데이터가 없습니다"));
+    return;
+  }
+  // 지금 어느 차트에도 없는 곡은 숨긴다. 하나라도 진입하면 다음 갱신 때 다시 나타난다.
+  const rows = all.filter((r) => r.entered);
+  if (!rows.length) {
+    c.tableBox.replaceChildren(el("p", "placeholder", "지금 차트에 든 리센느 곡이 없습니다"));
     return;
   }
   renderTable(c.tableBox, columns(), rows, {
