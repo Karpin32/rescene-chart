@@ -140,6 +140,19 @@ class RunTest(unittest.TestCase):
         # 22:03 시작 → 61분이 지난 첫 구간(23:05) 뒤에 끝낸다
         self.assertEqual(slots[-1], kst(23, 5))
         self.assertIn("새 서버", out)
+        events = Store(self.root).read_json("run_events.json", [])
+        self.assertEqual([e["event"] for e in events], ["start", "restart"])
+        self.assertIn("FetchError", events[-1]["detail"])
+        self.assertEqual(events[-1]["at"], "2026-12-10T23:05:03+09:00")
+
+    def test_loop_records_start_and_end(self):
+        ft = FakeTime(kst(22, 3))
+        orig, run.run_slot = run.run_slot, lambda slot, *a, **k: {"done": [], "skipped": [], "failed": []}
+        self.addCleanup(setattr, run, "run_slot", orig)
+        self.main(["--loop", "--minutes", "4", "--offline", "--data", self.root], clock=ft.clock, sleep=ft.sleep)
+        events = Store(self.root).read_json("run_events.json", [])
+        self.assertEqual([e["event"] for e in events], ["start", "end"])
+        self.assertEqual(events[0]["at"], "2026-12-10T22:03:00+09:00")
 
     def test_loop_continues_after_slot_error(self):
         ft = FakeTime(kst(22, 3))

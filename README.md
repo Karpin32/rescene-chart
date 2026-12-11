@@ -72,6 +72,7 @@ data/
   predict/YYYY-MM-DD/HH-MM.json  30·40·50분 TOP100 예측·감상자 수 (30일, 이후 :50만)
   live/                    사이트용 지금 파일 (top100·predict·users·version), 구간마다 덮어씀
   predict_hits/YYYY-MM.json  정각 예측 적중 기록
+  run_events.json          수집기 실행 시작·끝·새 서버로 다시 시작 기록 (최근 300개)
   reports/<곡 번호>/YYYY-MM-DD.json  멜론 곡별 리포트 (10분)
   top3/YYYY-MM-DD.json     TOP3 곡 리포트
   songs/<곡>/YYYY-MM.json  리센느 곡별 기록 (순위·5분 점수·감상자 수·예측)

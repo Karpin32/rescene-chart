@@ -155,6 +155,24 @@ def melon_stuck(data, now) -> bool:
     return now - since >= MELON_STUCK
 
 
+RUN_EVENTS = "run_events.json"
+RUN_EVENTS_KEEP = 300
+
+
+def record_event(data, clock, event: str, detail: str = "") -> None:
+    """수집기 실행 시작·끝·새 서버로 다시 시작을 data/run_events.json에 남긴다(사이트 수집 기록 메뉴용).
+    실패해도 수집은 계속한다."""
+    try:
+        store = Store(data)
+        items = store.read_json(RUN_EVENTS, [])
+        items = items if isinstance(items, list) else []
+        items.append({"at": clock().astimezone(KST).isoformat(timespec="seconds"), "event": event,
+                      "run": os.environ.get("GITHUB_RUN_ID") or None, "detail": detail})
+        store.write_json(RUN_EVENTS, items[-RUN_EVENTS_KEEP:])
+    except Exception as e:  # 기록 실패가 수집을 막지 않게
+        print(f"실행 기록 실패: {type(e).__name__}", flush=True)
+
+
 class EarlyPush:
     """예측 배치 도중 먼저 올리기. 올리는(커밋·푸시) 동안에도 곡을 계속 받도록 별도 스레드에서 돌린다.
     git이 겹치지 않게 앞의 올리기가 끝난 뒤에만 다음 것을 시작하고, 구간 끝 올리기 전에도 기다린다."""
@@ -176,6 +194,8 @@ class EarlyPush:
 def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=subprocess.run) -> None:
     started = clock()
     end = started + timedelta(minutes=minutes)
+    record_event(data, clock, "start", f"{minutes}분 실행 시작")
+    reason = "end"
     while True:
         now = clock()
         slot = floor_slot(now) + SLOT
@@ -200,7 +220,12 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
         if not offline and now - started >= MIN_RUN_BEFORE_RESTART and melon_stuck(data, now):
             print(f"[{fmt(slot)}] 멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답하지 않아 실행을 끝냅니다 "
                   f"(다음 실행이 새 서버에서 시작). 마지막 오류: {melon_error(data)}", flush=True)
+            reason = "restart"
+            record_event(data, clock, "restart", f"멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답 없음. "
+                         f"마지막 오류: {melon_error(data)}")
             break
+    if reason == "end":
+        record_event(data, clock, "end", "정해진 실행 시간이 끝남 (다음 실행이 이어서 시작)")
 
 
 def main(argv=None, clock=now_kst, sleep=time.sleep, runner=subprocess.run) -> int:
