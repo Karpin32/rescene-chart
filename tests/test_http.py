@@ -144,13 +144,16 @@ class HttpTest(unittest.TestCase):
         with open(self.path) as f:
             self.assertEqual(json.load(f)["melon"]["hour"], "2026-12-10T22")
 
-    def test_min_spacing_one_second_same_site(self):
+    def test_min_spacing_same_site(self):
         c = self.client(Fake())
         c.get(MELON)
         self.assertEqual(self.env.sleeps, [])
         c.get(MELON)
         self.assertEqual(len(self.env.sleeps), 1)
-        self.assertAlmostEqual(self.env.sleeps[0], 1.0)
+        self.assertAlmostEqual(self.env.sleeps[0], 0.5)  # 멜론은 0.5초
+        c.get("https://music.bugs.co.kr/chart")
+        c.get("https://music.bugs.co.kr/chart")
+        self.assertAlmostEqual(self.env.sleeps[-1], 1.0)  # 다른 사이트는 1초
 
     def test_no_spacing_for_other_site(self):
         c = self.client(Fake())

@@ -61,6 +61,10 @@ PREDICT_REDUCED_MINUTES = 120  # 차단 뒤 쉬는 시간 60분 + 60분
 PREDICT_BUDGET_SECONDS = 200  # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
 PREDICT_RESERVE = 20           # 멜론 남은 한도가 이 값 미만이면 멈춘다
 PREDICT_SAVE_EVERY = 20        # 행이 이만큼 늘 때마다 중간 저장
+PREDICT_PUSH_AT = 30           # 이만큼 받으면 구간 끝을 기다리지 않고 한 번 먼저 올린다(checkpoint)
+# 멜론은 갱신 직후 몇 초 동안 일부 곡 리포트를 "예측" 칸 없는 이전 모양으로 준다(2026-12-12 01:40 확인).
+# 예측이 빈 곡은 한 번 더 받는다. 한 배치에 최대 이만큼.
+PREDICT_RETRY_MAX = 10
 
 
 def _kst(s: str) -> datetime:
@@ -92,8 +96,9 @@ def _is_rescene(e: dict, platform: str) -> bool:
 
 
 class _Run:
-    def __init__(self, slot, client, store, status, alerts, songs, env=None):
+    def __init__(self, slot, client, store, status, alerts, songs, env=None, checkpoint=None):
         self.slot, self.client, self.store = slot, client, store
+        self.checkpoint = checkpoint  # 구간 중간에 먼저 올릴 때 부르는 함수(커밋·푸시). 없으면 안 올린다
         self.status, self.alerts, self.songs = status, alerts, songs
         self.env = os.environ if env is None else env
         self.res = {"done": [], "skipped": [], "failed": []}
@@ -433,7 +438,8 @@ class _Run:
                 "targets": len(targets), "failed": state["failed"], "top100_time": top100_time,
                 "rows": list(prows)})
 
-        complete, saved = True, 0
+        complete, saved, pushed, tried = True, 0, False, set()
+        by_id = {str(t["song_id"]): t for t in targets}
         for i, t in enumerate(targets):
             if self._predict_stop():
                 complete = False
@@ -450,10 +456,49 @@ class _Run:
                     complete = False  # 한도 도달·차단으로 요청하지 못함
                     break
                 state["failed"] += 1
-            if len(prows) - saved >= PREDICT_SAVE_EVERY:
+            if not pushed and len(prows) >= PREDICT_PUSH_AT and self.checkpoint:
+                pushed = True
+                self._retry_missing(by_id, top100, rows, prows, tried)
                 saved = len(prows)
                 save(False)
+                self._push_early()
+            elif len(prows) - saved >= PREDICT_SAVE_EVERY:
+                saved = len(prows)
+                save(False)
+        if complete:
+            self._retry_missing(by_id, top100, rows, prows, tried)
         save(complete)
+
+    def _retry_missing(self, by_id: dict, top100: dict, rows: list, prows: list, tried: set) -> None:
+        """예측이 빈 줄만 한 번 더 받아 바꾼다. 곡마다 한 번, 배치 전체에서 PREDICT_RETRY_MAX번까지."""
+        for idx, p in enumerate(prows):
+            sid = p["song_id"]
+            if p["prediction"] is not None or sid in tried or sid not in by_id:
+                continue
+            if len(tried) >= PREDICT_RETRY_MAX or self._predict_stop():
+                return
+            tried.add(sid)
+            out = []
+            name = f"reports:{sid}:retry"
+            ok = self.attempt(name, "melon", lambda t=by_id[sid], out=out: self._report_one(t, top100, [], None, out),
+                              job_key="melon_reports")
+            if not ok:
+                if name in self.res["skipped"]:
+                    return
+                continue  # 다시 받기 실패면 첫 값(예측 없음)을 그대로 쓴다
+            if out and out[0]["prediction"] is not None:
+                prows[idx] = out[0]
+                for r in rows:
+                    if r["song_id"] == sid:
+                        r["prediction"] = out[0]["prediction"]
+
+    def _push_early(self) -> None:
+        """받은 데까지 live 파일을 만들고 먼저 올린다. 실패해도 배치는 계속한다."""
+        try:
+            live.write_live(self.slot, self.store, self.songs)
+            self.checkpoint()
+        except Exception:
+            self.res["failed"].append("predict:early_push")
 
     def _report_day(self, data) -> str:
         """리포트 시각(HH:MM)이 구간 시각보다 늦으면 전날 값이다 (자정 직후)."""
@@ -513,9 +558,11 @@ class _Run:
         return r
 
 
-def run_slot(slot, client, store, status, alerts, songs, env=None) -> dict:
-    """5분 구간 하나 실행. env는 스포티파이 비밀값 주입용(기본 os.environ). 반환 {"done": [...], "skipped": [...], "failed": [...]}."""
-    run = _Run(slot, client, store, status, alerts, songs, env)
+def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=None) -> dict:
+    """5분 구간 하나 실행. env는 스포티파이 비밀값 주입용(기본 os.environ).
+    checkpoint는 예측 배치 중간에 먼저 올릴 때 부르는 함수(없으면 구간 끝에만 올라간다).
+    반환 {"done": [...], "skipped": [...], "failed": [...]}."""
+    run = _Run(slot, client, store, status, alerts, songs, env, checkpoint)
     jobs = due_jobs(slot)
     if "hourly" in jobs:
         run.hourly()

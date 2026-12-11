@@ -14,14 +14,17 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 TIMEOUT = 12
 TOTAL_TIMEOUT = 30  # 응답 하나를 다 받는 데 쓰는 최대 시간(초). 조금씩 계속 오는 응답에 멈추지 않게.
 MIN_GAP = 1.0
+# 사이트별 요청 간격(초). 멜론은 30·40·50분 100곡 예측을 빨리 올리려고 0.5초 (2026-12-12 결정)
+GAPS = {"melon": 0.5}
 RETRY_DELAYS = (5, 15)
 # 멜론 시간당 상한 450 계산 메모 (2026-12-11 결정, 30·40·50분 TOP100 100곡 조회 추가):
 #   기존 최대          약 94 + 재확인 35
 #   100곡 배치         3회(:30·:40·:50) x 약 95
 #   이용자수 그래프    최대 약 9 (:05·:10 각 1+재확인, :15 1회, 시간당 재확인 상한 6)
 #   TOP100 5분 그래프  12
-#   합계 약 450
-CAPS = {"melon": 450, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
+#   예측 빈 곡 다시 받기 3회 x 최대 10
+#   합계 약 480
+CAPS = {"melon": 480, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
         "apple": 4, "spotify": 6}
 DEV_CAP = 20
 POLLS_KEY = "_polls"  # http_state.json 안 이번 시간 재확인 횟수
@@ -179,7 +182,7 @@ class Client:
                 raise CapReached(f"{site} 시간당 상한 도달")
             last = self._last.get(site)
             if last is not None:
-                remaining = MIN_GAP - (self.clock().timestamp() - last)
+                remaining = GAPS.get(site, MIN_GAP) - (self.clock().timestamp() - last)
                 if remaining > 0:
                     self.sleep(remaining)
             self._count(site)

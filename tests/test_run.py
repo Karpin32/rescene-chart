@@ -78,7 +78,7 @@ class RunTest(unittest.TestCase):
     def test_loop_sleeps_until_next_slot_plus_3s(self):
         ft = FakeTime(kst(22, 3))
         slots = []
-        orig, run.run_slot = run.run_slot, lambda slot, *a: (slots.append(slot), {"done": [], "skipped": [], "failed": []})[1]
+        orig, run.run_slot = run.run_slot, lambda slot, *a, **k: (slots.append(slot), {"done": [], "skipped": [], "failed": []})[1]
         self.addCleanup(setattr, run, "run_slot", orig)
         code, out = self.main(["--loop", "--minutes", "4", "--offline", "--data", self.root],
                               clock=ft.clock, sleep=ft.sleep)
@@ -90,7 +90,7 @@ class RunTest(unittest.TestCase):
         ft = FakeTime(kst(22, 3))
         calls = []
 
-        def flaky(slot, *a):
+        def flaky(slot, *a, **k):
             calls.append(slot)
             if len(calls) == 1:
                 raise RuntimeError("일시 오류")
@@ -109,7 +109,7 @@ class RunTest(unittest.TestCase):
         seen = []
         lock = os.path.join(self.root, ".lock")
 
-        def fake(slot, *a):
+        def fake(slot, *a, **k):
             with open(lock, encoding="utf-8") as f:
                 seen.append(f.read().split("\n"))
             return {"done": [], "skipped": [], "failed": []}
@@ -126,7 +126,7 @@ class RunTest(unittest.TestCase):
 
     def test_after_slot_command_runs_each_slot(self):
         ft = FakeTime(kst(22, 3))
-        orig, run.run_slot = run.run_slot, lambda slot, *a: {"done": [], "skipped": [], "failed": []}
+        orig, run.run_slot = run.run_slot, lambda slot, *a, **k: {"done": [], "skipped": [], "failed": []}
         self.addCleanup(setattr, run, "run_slot", orig)
         cmds = []
 

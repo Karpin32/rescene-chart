@@ -99,9 +99,9 @@ def build(data: str, slot: datetime, offline: bool, clock):
     return client, store, status, alerts
 
 
-def execute_slot(slot, data, offline, clock) -> dict:
+def execute_slot(slot, data, offline, clock, checkpoint=None) -> dict:
     client, store, status, alerts = build(data, slot, offline, clock)
-    return run_slot(slot, client, store, status, alerts, load_songs())
+    return run_slot(slot, client, store, status, alerts, load_songs(), checkpoint=checkpoint)
 
 
 def summary(slot: datetime, res: dict) -> str:
@@ -134,7 +134,8 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
             refresh_lock(lock, clock)
         faulthandler.dump_traceback_later(SLOT_WATCHDOG_SECONDS, exit=False)
         try:
-            print(summary(slot, execute_slot(slot, data, offline, clock)), flush=True)
+            early = (lambda: run_after(after, runner)) if after else None  # 예측 앞쪽 곡을 먼저 올린다
+            print(summary(slot, execute_slot(slot, data, offline, clock, early)), flush=True)
         except Exception as e:  # 한 구간 오류가 루프를 멈추지 않게
             print(f"[{fmt(slot)}] 오류: {type(e).__name__}: {e}", flush=True)
         finally:

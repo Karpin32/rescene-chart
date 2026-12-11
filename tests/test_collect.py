@@ -81,6 +81,10 @@ class CollectTest(unittest.TestCase):
         self.status = Status(self.store, clock=self.clock)
         self.alerts = Alerts(self.store, None, None, clock=self.clock)
         self.songs = load_songs()
+        # 기본 리포트 fixture에는 예측이 없어 다시 받기가 요청 수를 바꾼다. 다시 받기 테스트에서만 켠다.
+        p = mock.patch("collector.collect.PREDICT_RETRY_MAX", 0)
+        p.start()
+        self.addCleanup(p.stop)
 
     def transport(self, url, headers, timeout, data=None):
         self.urls.append(url)
@@ -657,6 +661,63 @@ class CollectTest(unittest.TestCase):
                                                       orig(slot, doc))[1]
         self.run_at(18, 30, day=11)
         self.assertEqual(saved, [(False, 20), (False, 40), (True, 45)])
+
+    def _predicted_body(self, recent="18:30"):
+        def pred(d):
+            d["response"]["RECENTTIME"] = recent
+        return edit_json("melon_report_predicted.json", pred)
+
+    def test_predict_retries_missing_prediction_once(self):
+        """멜론이 갱신 직후 예측 칸 없이 준 곡은 배치 끝에 한 번 더 받아 채운다."""
+        self.predict_setup(5)
+        for i in (1, 3, 4, 5):
+            self.net.bodies[("report", str(900000 + i))] = self._predicted_body()
+        # 2위 곡: 처음엔 예측 없음, 다시 받으면 예측 있음
+        self.net.bodies.q[("report", "900002")] = [report_body("18:30"), self._predicted_body()]
+        with mock.patch("collector.collect.PREDICT_RETRY_MAX", 10):
+            self.run_at(18, 30, day=11)
+        urls = self.report_urls()
+        self.assertEqual(sum(u.endswith("songId=900002") for u in urls), 2)
+        self.assertEqual(len(urls), 6)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertEqual([r["song_id"] for r in doc["rows"]], [str(900001 + i) for i in range(5)])
+        self.assertTrue(all(r["prediction"] is not None for r in doc["rows"]))
+        self.assertEqual(doc["failed"], 0)
+
+    def test_predict_retry_capped(self):
+        self.predict_setup(5)  # 모든 곡 예측 없음
+        with mock.patch("collector.collect.PREDICT_RETRY_MAX", 2):
+            self.run_at(18, 30, day=11)
+        self.assertEqual(len(self.report_urls()), 5 + 2)
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertTrue(doc["complete"])
+        self.assertEqual(len(doc["rows"]), 5)
+
+    def test_predict_pushes_early_after_30_rows(self):
+        self.predict_setup(45)
+        pushed = []
+        slot = datetime(2026, 12, 11, 18, 30, tzinfo=KST)
+        self.clock.t = slot
+
+        def early():
+            doc = self.read("live/predict.json")
+            pushed.append((len(self.read("predict/2026-12-11/18-30.json")["rows"]), doc is not None))
+        run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs, checkpoint=early)
+        self.assertEqual(pushed, [(30, True)])
+        doc = self.read("predict/2026-12-11/18-30.json")
+        self.assertTrue(doc["complete"])
+        self.assertEqual(len(doc["rows"]), 45)
+
+    def test_predict_early_push_failure_does_not_stop_batch(self):
+        self.predict_setup(35)
+        slot = datetime(2026, 12, 11, 18, 30, tzinfo=KST)
+        self.clock.t = slot
+
+        def boom():
+            raise RuntimeError("push")
+        res = run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs, checkpoint=boom)
+        self.assertIn("predict:early_push", res["failed"])
+        self.assertEqual(len(self.read("predict/2026-12-11/18-30.json")["rows"]), 35)
 
     # ---- 차단 뒤 축소 모드 ----
     def _block_on_report(self, n):
