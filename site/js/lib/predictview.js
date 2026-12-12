@@ -124,3 +124,39 @@ function unknownRow(pos) {
     art: null, title: "알 수 없음", artist: "지금 TOP100 밖 곡", rescene: false,
     pending: { "30": false, "40": false, "50": false }, pos, unknown: true, guess: false };
 }
+
+export const SLOT_COUNT = 100;
+
+// 1~100위 자리를 미리 깔아 둔 표. 예측이 들어오는 대로 그 예측 순위 자리에 곡을 넣는다.
+// state: "wait"(그 분 예측 전) | "loading"(받는 중) | "done"(다 받음)
+// 다 받은 뒤에는 orderPredict처럼 알 수 없음 자리도 채우고, 예측을 받지 않은 곡(축소 모드)은 100줄 아래에 붙인다.
+// 같은 예측 순위가 둘이면 그 자리 바로 아래에 이어 붙인다. key는 자리 기준이라 곡이 들어오면 그 줄이 반짝인다.
+export function fixedSlots(doc, want) {
+  const slot = doc && doc.slots ? doc.slots[want] : null;
+  const state = !slot ? "wait" : slot.complete === false ? "loading" : "done";
+  const o = slot ? orderPredict(doc, want) : { by: null, rows: [] };
+  const groups = new Map();
+  const extra = [];
+  for (const r of o.rows) {
+    if (r.pos == null || r.pos < 1 || r.pos > SLOT_COUNT) {
+      if (r.pos != null || state === "done") extra.push(r); // 받는 중인 곡은 예측이 오면 자리로 들어온다
+      continue;
+    }
+    if (!groups.has(r.pos)) groups.set(r.pos, []);
+    groups.get(r.pos).push(r);
+  }
+  const rows = [];
+  for (let p = 1; p <= SLOT_COUNT; p++) {
+    const g = groups.get(p);
+    if (!g) { rows.push(emptySlot(p, state === "loading")); continue; }
+    g.forEach((r, i) => rows.push({ ...r, slotKey: i ? `slot-${p}-${i}` : `slot-${p}` }));
+  }
+  extra.forEach((r, i) => rows.push({ ...r, slotKey: `extra-${i}-${r.key}` }));
+  return { by: o.by, state, rows };
+}
+
+function emptySlot(pos, loading) {
+  return { key: "empty-" + pos, slotKey: "slot-" + pos, rank: null, p30: null, p40: null, p50: null,
+    move: { text: "", dir: "same" }, art: null, title: "", artist: "", rescene: false,
+    pending: { "30": false, "40": false, "50": false }, pos, unknown: false, guess: false, empty: true, loading };
+}

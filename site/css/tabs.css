@@ -222,3 +222,6 @@
 .os-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .os-bar .chip.os-missing { opacity: 0.5; }
 .os-card .c-song { width: 100%; }
+/* 예측: 아직 비어 있는 자리. 곡이 들어와도 줄 높이가 바뀌지 않게 앨범 그림 높이만큼 잡아 둔다 */
+.predict-card tr.row-empty td { height: 49px; }
+.predict-card tr.row-empty .c-rank { color: var(--text-dim); }

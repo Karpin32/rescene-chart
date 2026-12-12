@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { predictRows, notice, hourText, predictExpired, waitText } from "../js/lib/predictview.js";
+import { predictRows, notice, hourText, predictExpired, waitText, fixedSlots } from "../js/lib/predictview.js";
 
 const row = (rank, o = {}) => ({ rank, song_id: "s" + rank, title: "곡" + rank, artist: "가수", album_img: null, rescene_key: null, p30: null, p40: null, p50: null, ...o });
 const slot = (o = {}) => ({ time: "t", mode: "full", complete: true, requested: 100, targets: 100, failed: 0, ...o });
@@ -157,4 +157,44 @@ test("predictExpired: 대상 시각 + 20분부터 지운다", () => {
 test("waitText: 한국 시각 다음 정각, 자정 넘김", () => {
   assert.equal(waitText(Date.parse("2026-12-12T10:25+09:00")), "30분에 새 예측이 나옵니다 (11:00 순위 예측)");
   assert.equal(waitText(Date.parse("2026-12-12T23:25+09:00")), "30분에 새 예측이 나옵니다 (00:00 순위 예측)");
+});
+
+test("fixedSlots: 예측 전에도 1~100위 빈 자리를 깔아 둔다", () => {
+  const o = fixedSlots({ slots: { "30": null }, rows: [row(1), row(2)] }, "30");
+  assert.equal(o.state, "wait");
+  assert.equal(o.rows.length, 100);
+  assert.deepEqual(o.rows.map((r) => r.pos), Array.from({ length: 100 }, (_, i) => i + 1));
+  assert.ok(o.rows.every((r) => r.empty && !r.loading));
+  assert.equal(fixedSlots(null, "30").rows.length, 100);
+});
+
+test("fixedSlots: 받는 중에는 들어온 예측만 그 자리에, 나머지는 받는 중 빈 자리", () => {
+  const doc = { slots: { "30": slot({ complete: false }) }, rows: [row(1, { p30: 3 }), row(2, { p30: 1 }), row(3)] };
+  const o = fixedSlots(doc, "30");
+  assert.equal(o.state, "loading");
+  assert.equal(o.rows.length, 100);
+  assert.equal(o.rows[0].key, "s2");
+  assert.equal(o.rows[1].empty, true);
+  assert.equal(o.rows[1].loading, true);
+  assert.equal(o.rows[2].key, "s1");
+  assert.ok(!o.rows.some((r) => r.key === "s3")); // 아직 예측이 없는 곡은 보이지 않는다
+  assert.equal(o.rows[0].slotKey, "slot-1"); // 자리 기준 key
+});
+
+test("fixedSlots: 같은 예측 순위 둘은 그 자리 아래에 이어 붙는다", () => {
+  const doc = { slots: { "30": slot({ complete: false }) }, rows: [row(4, { p30: 2 }), row(5, { p30: 2 })] };
+  const o = fixedSlots(doc, "30");
+  assert.equal(o.rows.length, 101);
+  assert.deepEqual(o.rows.slice(1, 3).map((r) => [r.key, r.slotKey]), [["s4", "slot-2"], ["s5", "slot-2-1"]]);
+  assert.equal(o.rows[3].pos, 3);
+});
+
+test("fixedSlots: 다 받으면 알 수 없음 자리를 채우고 축소 모드 30위 밖 곡은 100줄 아래", () => {
+  const rows = [row(1, { p30: 1 }), row(2), row(31)];
+  const doc = { slots: { "30": slot({ mode: "reduced" }) }, rows };
+  const o = fixedSlots(doc, "30");
+  assert.equal(o.state, "done");
+  assert.equal(o.rows[1].guess, true); // 예측 없는 2위 곡은 가까운 빈자리에 알 수 없음
+  assert.equal(o.rows.length, 101);
+  assert.equal(o.rows[100].key, "s31");
 });
