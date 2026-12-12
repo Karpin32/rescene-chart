@@ -23,7 +23,7 @@ const columns = (m) => [
     label: "예측",
     cls: "c-rank c-pos",
     render: (r) => {
-      if (r.guess) return el("span", "pos-unknown", "알 수 없음");
+      if (r.guess) return el("span", "pos-unknown", "OUT 예측"); // 지금 TOP100인데 멜론 예측 순위가 오지 않은 곡
       if (r.pos != null) return String(r.pos);
       return r.pending[m] ? el("span", "pending", "받는 중") : "-";
     },
