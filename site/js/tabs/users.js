@@ -19,7 +19,13 @@ const COLUMNS = [
   { label: "순위", cls: "num", render: (r) => r.rank },
   { label: "T100", cls: "num", render: (r) => r.t100 },
   { label: "이용자수", cls: "num", render: (r) => r.users },
-  { label: "증감", cls: "num", render: (r) => el("span", "chg " + r.diff.dir, r.diff.text) },
+  { label: "증감", cls: "num", render: (r) => {
+    const s = el("span", "chg " + r.diff.dir, r.diff.text);
+    if (!r.diff.since) return s;
+    const w = el("span", "chg-wrap");
+    w.append(s, el("span", "chg-since", r.diff.since));
+    return w;
+  } },
 ];
 
 const isNum = (n) => typeof n === "number" && Number.isFinite(n);
