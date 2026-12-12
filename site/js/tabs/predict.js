@@ -28,7 +28,6 @@ const columns = (m) => [
       return r.pending[m] ? el("span", "pending", "받는 중") : "-";
     },
   },
-  { label: "현재", cls: "c-rank", render: (r) => (r.empty ? "" : r.rank == null ? "-" : String(r.rank)) },
   { label: "변동", cls: "c-change", render: (r) => el("span", "chg " + r.move.dir, r.move.text) },
   { label: "", cls: "c-art", render: (r) => albumImg(r.art, r.title) },
   {
