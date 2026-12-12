@@ -23,9 +23,9 @@ RETRY_DELAYS = (5, 15)
 #   이용자수 그래프    최대 약 9 (:05·:10 각 1+재확인, :15 1회, 시간당 재확인 상한 6)
 #   TOP100 5분 그래프  12
 #   예측 빈 곡 다시 받기 3회 x 최대 10
-#   정각 구간 이용자수 미리 확인 최대 4
-#   합계 약 485
-CAPS = {"melon": 490, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
+#   정각 구간 이용자수 미리 확인 최대 4, TOP100 다시 확인 최대 5
+#   합계 약 490
+CAPS = {"melon": 500, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
         "apple": 4, "spotify": 6}
 DEV_CAP = 20
 POLLS_KEY = "_polls"  # http_state.json 안 이번 시간 재확인 횟수

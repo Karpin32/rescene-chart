@@ -51,7 +51,10 @@ GRAPH_POLLS_PER_HOUR = 6  # 이용자수 그래프 재확인 시간당 상한(ht
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
 # 재확인(정각·리포트·이용자수 그래프 합계) 시간당 총량 상한. 설계 최대 94회 + 35 (멜론 상한 450 계산은 http.py 주석).
 # 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
-MAX_POLLS_PER_HOUR = 39  # 35 + 정각 구간 이용자수 미리 확인 4회
+MAX_POLLS_PER_HOUR = 44  # 35 + 정각 구간 이용자수 미리 확인 4회 + TOP100 다시 확인 5회
+# 멜론 TOP100은 실시간 차트보다 약 1분 늦게 바뀐다(디시 첫 글 정각 뒤 1분 4~16초). 정각 첫 확인에서 아직이면
+# 정각 구간 안에서 이 시각(정각 뒤 초)에 다시 확인한다 (2026-12-12 결정).
+TOP100_RECHECK = (50, 70, 90, 120, 180)
 # 정각 구간(:00)에서 이용자수 그래프를 :05 구간보다 먼저 확인한다 (2026-12-12 결정: 4분부터 15초 간격).
 # 멜론은 정각 뒤 약 3분 50초~5분 20초에 갱신한다(디시 첫 글 기준). :05 구간이 늦지 않게 4분 50초까지만.
 USERS_EARLY_FROM = timedelta(minutes=4)
@@ -295,6 +298,31 @@ class _Run:
             return
         self.attempt("melon_chart_graph", "melon", lambda: self._chart_graph_run(hour),
                      job_key="melon_chart_graph")
+
+    def top100_early(self) -> bool:
+        """정각 구간에서 멜론 TOP100이 아직 이전 시각이면 TOP100_RECHECK 시각에 다시 받는다. 새 값을 저장했으면 True."""
+        hour = self.slot.replace(minute=0, second=0, microsecond=0)
+        job = next(j for j in HOURLY_JOBS if j.name == "melon_top100")
+        for sec in TOP100_RECHECK:
+            if self.store.has_snapshot(job.name, hour):
+                return True
+            at = hour + timedelta(seconds=sec)
+            now = self.client.clock()
+            if now < at:
+                self.client.sleep((at - now).total_seconds())
+            if not self._can_poll() or not self.status.can_request("melon"):
+                return False
+            self.client.count_poll()
+            got = {}
+            if not self.attempt(job.name, "melon", lambda: got.update(data=job.fetch(self.client, self.slot)),
+                                job_key=job.name):
+                return False
+            fresh = _kst(got["data"]["rank_time"]) >= hour
+            self._seen(job.name, hour, fresh)
+            if fresh:
+                self.attempt(job.name, "melon", lambda: self._hourly_one(job, hour, got["data"]), job_key=job.name)
+                return self.store.has_snapshot(job.name, hour)
+        return False
 
     def users_early(self) -> bool:
         """정각 구간에서 4분부터 15초 간격으로 이용자수 그래프를 확인한다. 새 값을 저장했으면 True.
@@ -600,6 +628,13 @@ class _Run:
         return r
 
 
+def _push(run, checkpoint, name) -> None:
+    try:
+        checkpoint()
+    except Exception:  # 먼저 올리기 실패가 수집을 막지 않게
+        run.res["failed"].append(name)
+
+
 def _write_outputs(run, slot, store, status, songs) -> None:
     try:
         store.write_latest(build_latest(slot, store, status, songs, run.fresh))
@@ -633,13 +668,18 @@ def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=No
     if "daily_check" in jobs:
         run_daily(run)
     _write_outputs(run, slot, store, status, songs)
-    # 정각 구간: 정각 차트를 먼저 올린 뒤, 이용자수를 :05 구간보다 먼저 확인한다(구간 안에서 4분부터)
-    if "hourly" in jobs and slot.minute == 0 and checkpoint and not store.has_chart_graph(slot):
-        try:
-            checkpoint()
-        except Exception:
-            run.res["failed"].append("hourly:early_push")
-        if run.users_early():
+    # 정각 구간: 정각 차트를 먼저 올린 뒤, 아직 안 바뀐 멜론 TOP100을 다시 확인하고(정각 뒤 50초~3분),
+    # 이용자수를 :05 구간보다 먼저 확인한다(4분부터). 새 값을 받을 때마다 바로 올린다.
+    if "hourly" in jobs and slot.minute == 0 and checkpoint:
+        need_top = not store.has_snapshot("melon_top100", slot)
+        need_users = not store.has_chart_graph(slot)
+        if need_top or need_users:
+            _push(run, checkpoint, "hourly:early_push")
+        if need_top and run.top100_early():
+            _write_outputs(run, slot, store, status, songs)
+            if need_users:
+                _push(run, checkpoint, "top100:early_push")
+        if need_users and run.users_early():
             _write_outputs(run, slot, store, status, songs)
     alerts.sync(status.alerts_needed())
     if slot.hour == 4 and slot.minute == 0:
