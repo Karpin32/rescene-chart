@@ -25,8 +25,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return str(target)
 
     def end_headers(self):
-        if self.path.startswith("/data/"):
-            self.send_header("Cache-Control", "no-store")
+        # 로컬 확인용이라 화면 코드도 데이터도 브라우저가 옛 사본을 쓰지 않게 한다
+        self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
 
