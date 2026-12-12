@@ -129,7 +129,8 @@ export const SLOT_COUNT = 100;
 
 // 1~100위 자리를 미리 깔아 둔 표. 예측이 들어오는 대로 그 예측 순위 자리에 곡을 넣는다.
 // state: "wait"(그 분 예측 전) | "loading"(받는 중) | "done"(다 받음)
-// 다 받은 뒤에는 orderPredict처럼 알 수 없음 자리도 채우고, 예측을 받지 않은 곡(축소 모드)은 100줄 아래에 붙인다.
+// 다 받은 뒤에는 orderPredict처럼 알 수 없음 자리도 채우고, 예측을 받지 않은 곡(축소 모드, 자리가 먼 알 수 없음 곡)은
+// 100줄 아래에 붙인다. 그래도 비는 자리는 "알 수 없음" 줄이다.
 // 같은 예측 순위가 둘이면 그 자리 바로 아래에 이어 붙인다. key는 자리 기준이라 곡이 들어오면 그 줄이 반짝인다.
 export function fixedSlots(doc, want) {
   const slot = doc && doc.slots ? doc.slots[want] : null;
@@ -142,13 +143,15 @@ export function fixedSlots(doc, want) {
       if (r.pos != null || state === "done") extra.push(r); // 받는 중인 곡은 예측이 오면 자리로 들어온다
       continue;
     }
+    // 빈자리가 멀어 지금 순위 자리에 둔 예측 없는 곡(guess)은 그 자리에 이미 예측된 곡이 있으면 아래로 뺀다
+    if (r.guess && groups.has(r.pos)) { extra.push(r); continue; }
     if (!groups.has(r.pos)) groups.set(r.pos, []);
     groups.get(r.pos).push(r);
   }
   const rows = [];
   for (let p = 1; p <= SLOT_COUNT; p++) {
     const g = groups.get(p);
-    if (!g) { rows.push(emptySlot(p, state === "loading")); continue; }
+    if (!g) { rows.push(state === "done" ? { ...unknownRow(p), artist: "예측을 받지 못한 자리", slotKey: "slot-" + p } : emptySlot(p, state === "loading")); continue; }
     g.forEach((r, i) => rows.push({ ...r, slotKey: i ? `slot-${p}-${i}` : `slot-${p}` }));
   }
   extra.forEach((r, i) => rows.push({ ...r, slotKey: `extra-${i}-${r.key}` }));
