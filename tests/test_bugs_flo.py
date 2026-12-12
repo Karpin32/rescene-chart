@@ -38,6 +38,17 @@ class BugsTest(unittest.TestCase):
         ch = [e["rank_change"] for e in s["entries"]]
         self.assertTrue(any(c > 0 for c in ch) and any(c < 0 for c in ch))
 
+    def test_bugs_renew_is_reentry(self):
+        # 실측(2026-12-12 12:05~12:15): 재진입 곡은 change renew로 표시됨
+        h = read("bugs_realtime.html").replace('<p class="change none">', '<p class="change renew">', 1)
+        e = bugs.parse_realtime(h)["entries"][0]
+        self.assertEqual((e["rank_change"], e["is_new"]), (None, False))
+
+    def test_bugs_unknown_change_is_error(self):
+        h = read("bugs_realtime.html").replace('<p class="change none">', '<p class="change weird">', 1)
+        with self.assertRaises(ParseError):
+            bugs.parse_realtime(h)
+
     def test_bugs_multi_artist_uses_first_link_only(self):
         s = bugs.parse_realtime(read("bugs_realtime.html"))
         e = next(x for x in s["entries"] if x["song_id"] == "6520369")

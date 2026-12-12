@@ -36,6 +36,8 @@ def _change(body: str) -> tuple[int | None, bool]:
         return 0, False
     if kind == "new":
         return None, True
+    if kind == "renew":  # 재진입: 직전 순위가 없어 변동 폭을 알 수 없음
+        return None, False
     n = re.search(r"<em>\s*(\d+)\s*</em>", m.group(2))
     if kind in ("up", "down") and n:
         return (int(n.group(1)) if kind == "up" else -int(n.group(1))), False
