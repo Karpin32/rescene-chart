@@ -26,7 +26,7 @@ RETRY_DELAYS = (5, 15)
 #   정각 구간 이용자수 미리 확인 최대 4, TOP100 다시 확인 최대 5
 #   합계 약 490
 CAPS = {"melon": 500, "bugs": 10, "flo": 6, "genie": 12, "vibe": 4,
-        "apple": 4, "spotify": 6}
+        "apple": 40, "spotify": 6, "itunes": 40}
 DEV_CAP = 20
 POLLS_KEY = "_polls"  # http_state.json 안 이번 시간 재확인 횟수
 GRAPH_POLLS_KEY = "_graph_polls"  # 같은 파일의 이용자수 그래프 재확인 횟수(별도 상한)
@@ -39,6 +39,7 @@ _HOSTS = {
     "app.genie.co.kr": "genie",
     "apis.naver.com": "vibe",
     "rss.marketingtools.apple.com": "apple",
+    "itunes.apple.com": "itunes",
     "accounts.spotify.com": "spotify",
     "charts-spotify-com-service.spotify.com": "spotify",
 }

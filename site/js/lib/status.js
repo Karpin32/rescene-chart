@@ -17,6 +17,7 @@ const LABELS = {
   vibe: "바이브",
   spotify: "스포티파이",
   apple: "애플뮤직",
+  itunes: "아이튠즈",
   youtube: "유튜브",
 };
 

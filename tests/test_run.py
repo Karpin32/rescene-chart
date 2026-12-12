@@ -48,6 +48,14 @@ class RunTest(unittest.TestCase):
         self.assertIn("melon_top100", out)
         self.assertFalse(os.path.exists(os.path.join(self.root, ".lock")))
 
+    def test_offline_slot_20_collects_overseas(self):
+        code, out = self.main(["--slot", "2026-12-10T22:20", "--offline", "--data", self.root])
+        self.assertEqual(code, 0, out)
+        summary = Store(self.root).read_json("overseas/summary.json", None)
+        self.assertEqual(set(summary["sources"]), {"itunes", "apple"})
+        self.assertEqual(len(summary["sources"]["itunes"]), 9)
+        self.assertIn("overseas_itunes:9", out)
+
     def test_lock_prevents_second_run(self):
         lock = os.path.join(self.root, ".lock")
         with open(lock, "w") as f:

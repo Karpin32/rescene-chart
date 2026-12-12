@@ -29,6 +29,7 @@ def due_jobs(slot: datetime) -> set[str]:
     five: 매 5분. reports: 10분 단위(분 % 10 == 0).
     hourly: :00~:15 구간(정각 차트 확인). 이미 받았으면 호출 측이 건너뛴다.
     daily_check: 매시 :10 구간(일간 차트 확인). 새 기준일이 아니면 호출 측이 저장하지 않는다.
+    overseas: 매시 :20 구간(해외차트: 나라별 애플뮤직·아이튠즈).
     """
     jobs = {"five"}
     if slot.minute % 10 == 0:
@@ -37,4 +38,6 @@ def due_jobs(slot: datetime) -> set[str]:
         jobs.add("hourly")
     if slot.minute == 10:
         jobs.add("daily_check")
+    if slot.minute == 20:
+        jobs.add("overseas")
     return jobs

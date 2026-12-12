@@ -29,7 +29,7 @@ class TimeUtilTest(unittest.TestCase):
         self.assertEqual(due_jobs(dt(22, 15)), {"five", "hourly"})
 
     def test_due_jobs_at_20(self):
-        self.assertEqual(due_jobs(dt(22, 20)), {"five", "reports"})
+        self.assertEqual(due_jobs(dt(22, 20)), {"five", "reports", "overseas"})
 
     def test_parse_melon_time(self):
         self.assertEqual(fmt(parse_melon_time("2026.12.10", "22:05")), "2026-12-10T22:05+09:00")

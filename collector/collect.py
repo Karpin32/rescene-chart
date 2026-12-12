@@ -5,6 +5,7 @@ from collections import namedtuple
 from datetime import datetime, timedelta
 
 from collector.daily import run_daily
+from collector.overseas import run_overseas
 from collector.http import BlockedError, CapReached, FetchError, SITE_OF
 from collector import live
 from collector.latest import build_latest
@@ -667,6 +668,11 @@ def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=No
         run.attempt("top_five", "melon", run.top_five, job_key="melon_top_five")
     if "daily_check" in jobs:
         run_daily(run)
+    if "overseas" in jobs:
+        try:
+            run_overseas(run)
+        except Exception as e:  # 해외차트 오류가 구간을 멈추지 않게
+            run.res["failed"].append(f"overseas:{type(e).__name__}")
     _write_outputs(run, slot, store, status, songs)
     # 정각 구간: 정각 차트를 먼저 올린 뒤, 아직 안 바뀐 멜론 TOP100을 다시 확인하고(정각 뒤 50초~3분),
     # 이용자수를 :05 구간보다 먼저 확인한다(4분부터). 새 값을 받을 때마다 바로 올린다.

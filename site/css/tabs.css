@@ -208,3 +208,17 @@
 .predict-card tr.row-unknown .song-title { color: var(--text-dim); font-style: italic; }
 .predict-card tr.row-unknown .song-artist { font-size: 11px; }
 .predict-card .pos-unknown { font-size: 11px; font-weight: 700; color: var(--text-dim); white-space: nowrap; }
+
+/* 해외차트 */
+.os-card + .os-card { margin-top: var(--gap); }
+.os-card .c-country { width: 96px; font-weight: 700; white-space: nowrap; }
+.os-card .c-os { width: 40%; }
+.os-ranks { display: grid; gap: 2px; }
+.os-rank { display: flex; gap: 8px; align-items: baseline; }
+.os-rank strong { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.os-song { font-size: 13px; }
+.os-none { color: var(--text-dim); font-size: 13px; }
+.os-note { margin: 10px 0 0; font-size: 12px; color: var(--text-dim); }
+.os-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.os-bar .chip.os-missing { opacity: 0.5; }
+.os-card .c-song { width: 100%; }

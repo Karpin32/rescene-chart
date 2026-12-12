@@ -15,7 +15,8 @@ DAILY_KEYS = frozenset({"melon_daily", "genie_daily", "vibe_today", "bugs_daily"
 # 정각(한 시간에 한 번 확인) 출처는 80분까지 정상으로 본다
 HOURLY_DELAYED_AFTER_MINUTES = 80
 HOURLY_KEYS = frozenset({"melon_top100", "melon_realtime", "melon_hot100_d100", "melon_hot100_graph",
-                         "melon_chart_graph", "genie_realtime", "bugs_realtime", "flo_24h"})
+                         "melon_chart_graph", "genie_realtime", "bugs_realtime", "flo_24h",
+                         "apple", "itunes"})  # 애플·아이튠즈: 매시 :20 해외차트 (2026-12-12)
 
 _EMPTY = {"last_success": None, "last_failure": None, "failing_since": None,
           "consecutive_failures": 0, "blocked_until": None, "last_error": None}

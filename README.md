@@ -41,7 +41,7 @@ python -m collector.run --slot 2026-12-10T22:00 --offline --data data-offline
 
 ## 개발 중 접속 한도
 
-개발하면서 실제 사이트에 접속할 때는 반드시 `COLLECTOR_DEV=1`을 켭니다. 사이트당 **1시간에 20회**까지만 요청하고, 한도에 닿으면 그 작업을 건너뜁니다(운영 한도: 멜론 500 / 벅스 10 / 플로 6 / 지니 12 / 바이브 4 / 애플 4 / 스포티파이 6). 사용 횟수는 `<data>/http_state.json`에 기록됩니다. 403·429 응답을 받으면 그 사이트는 60분 쉽니다.
+개발하면서 실제 사이트에 접속할 때는 반드시 `COLLECTOR_DEV=1`을 켭니다. 사이트당 **1시간에 20회**까지만 요청하고, 한도에 닿으면 그 작업을 건너뜁니다(운영 한도: 멜론 500 / 벅스 10 / 플로 6 / 지니 12 / 바이브 4 / 애플 40 / 아이튠즈 40 / 스포티파이 6). 사용 횟수는 `<data>/http_state.json`에 기록됩니다. 403·429 응답을 받으면 그 사이트는 60분 쉽니다.
 
 ```
 set COLLECTOR_DEV=1            (윈도우 cmd)
@@ -74,6 +74,9 @@ data/
   live/                    사이트용 지금 파일 (top100·predict·users·version), 구간마다 덮어씀
   predict_hits/YYYY-MM.json  정각 예측 적중 기록
   run_events.json          수집기 실행 시작·끝·새 서버로 다시 시작 기록 (최근 300개)
+  overseas/summary.json    해외차트: 나라별 애플뮤직·아이튠즈 리센느 순위 요약 (매시 :20, 애플 공식 공개 피드)
+  overseas/<apple|itunes>/<나라>.json  나라별 순위표 100곡 (일본·대만·홍콩·태국·베트남·인도네시아·필리핀·말레이시아·싱가포르·중국, 중국 아이튠즈는 서비스 없음)
+  overseas/history/YYYY-MM.json  순위표가 바뀔 때마다 리센느 순위 기록 (차트 밖이면 빈 목록)
   reports/<곡 번호>/YYYY-MM-DD.json  멜론 곡별 리포트 (10분)
   top3/YYYY-MM-DD.json     TOP3 곡 리포트
   songs/<곡>/YYYY-MM.json  리센느 곡별 기록 (순위·5분 점수·감상자 수·예측)
