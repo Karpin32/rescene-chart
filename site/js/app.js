@@ -2,6 +2,7 @@ import { clock } from "./lib/format.js";
 import { DATA_BASE, DEFAULT_POLL_MS, RAW_POLL_MS } from "./config.js";
 import { createStore } from "./data.js";
 import { statusLevel, sourceRows } from "./lib/status.js";
+import { mountFinder } from "./finder.js";
 
 const ROUTES = {
   "/": { key: "main", title: "메인" },
@@ -179,3 +180,6 @@ store.start();
 
 window.addEventListener("hashchange", show);
 show();
+
+// 메뉴 찾기
+mountFinder();
