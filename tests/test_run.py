@@ -118,7 +118,7 @@ class RunTest(unittest.TestCase):
         now = kst(23, 0)
         self._melon_status(failing_since=run.fmt(kst(22, 40)), last_success=run.fmt(kst(22, 30)))
         self.assertTrue(run.melon_stuck(self.root, now))
-        self.assertFalse(run.melon_stuck(self.root, kst(22, 50)))  # 아직 10분
+        self.assertFalse(run.melon_stuck(self.root, kst(22, 49)))  # 아직 9분
         self._melon_status(failing_since=run.fmt(kst(22, 40)), last_error="BlockedError: 403")
         self.assertFalse(run.melon_stuck(self.root, now))  # 차단은 따로 처리
         self._melon_status(failing_since=None, consecutive_failures=0, last_error=None)
@@ -126,24 +126,51 @@ class RunTest(unittest.TestCase):
         os.remove(os.path.join(self.root, "status.json"))
         self.assertFalse(run.melon_stuck(self.root, now))
 
-    def test_loop_ends_early_when_melon_stuck_after_61_minutes(self):
-        ft = FakeTime(kst(22, 3))
+    def _stub_slots(self):
         slots = []
         orig, run.run_slot = run.run_slot, lambda slot, *a, **k: (slots.append(slot), {"done": [], "skipped": [], "failed": []})[1]
         self.addCleanup(setattr, run, "run_slot", orig)
         orig_build = run.build
         self.addCleanup(setattr, run, "build", orig_build)
         run.build = lambda *a, **k: (None, None, None, None)
+        return slots
+
+    def test_loop_ends_when_melon_stuck_10_minutes_into_run(self):
+        ft = FakeTime(kst(22, 3))
+        slots = self._stub_slots()
+        flag = os.path.join(self.root, "restart-flag")
+        os.environ[run.RESTART_FLAG_ENV] = flag
+        self.addCleanup(os.environ.pop, run.RESTART_FLAG_ENV, None)
+        # 앞 실행 때부터 실패 중이어도 이 실행 시작(22:03)부터 센다
         self._melon_status(failing_since=run.fmt(kst(21, 0)))
         code, out = self.main(["--loop", "--minutes", "300", "--data", self.root], clock=ft.clock, sleep=ft.sleep)
         self.assertEqual(code, 0)
-        # 22:03 시작 → 61분이 지난 첫 구간(23:05) 뒤에 끝낸다
-        self.assertEqual(slots[-1], kst(23, 5))
+        # 22:03 시작 → 10분이 지난 첫 구간(22:15) 뒤에 끝낸다
+        self.assertEqual(slots[-1], kst(22, 15))
         self.assertIn("새 서버", out)
+        self.assertTrue(os.path.exists(flag))  # 워크플로가 다음 실행을 바로 부르게
         events = Store(self.root).read_json("run_events.json", [])
         self.assertEqual([e["event"] for e in events], ["start", "restart"])
         self.assertIn("FetchError", events[-1]["detail"])
-        self.assertEqual(events[-1]["at"], "2026-12-10T23:05:03+09:00")
+        self.assertEqual(events[-1]["at"], "2026-12-10T22:15:03+09:00")
+
+    def test_loop_stays_after_3_quick_restarts(self):
+        ft = FakeTime(kst(22, 3))
+        slots = self._stub_slots()
+        Store(self.root).write_json("run_events.json", [
+            {"at": f"2026-12-10T21:{m}:00+09:00", "event": "restart"} for m in ("40", "45", "50")])
+        self._melon_status(failing_since=run.fmt(kst(21, 0)))
+        code, out = self.main(["--loop", "--minutes", "30", "--data", self.root], clock=ft.clock, sleep=ft.sleep)
+        self.assertEqual(code, 0)
+        self.assertEqual(slots[-1], kst(22, 30))  # 끝까지 이 서버에서 계속
+        self.assertEqual(out.count("계속 시도"), 1)
+        events = Store(self.root).read_json("run_events.json", [])
+        self.assertEqual([e["event"] for e in events][-2:], ["start", "end"])
+
+    def test_melon_stuck_counts_from_run_start(self):
+        self._melon_status(failing_since=run.fmt(kst(21, 0)))
+        self.assertFalse(run.melon_stuck(self.root, kst(22, 10), started=kst(22, 3)))
+        self.assertTrue(run.melon_stuck(self.root, kst(22, 13), started=kst(22, 3)))
 
     def test_loop_records_start_and_end(self):
         ft = FakeTime(kst(22, 3))
