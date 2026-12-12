@@ -115,8 +115,6 @@ document.addEventListener("click", (e) => {
 
 // 상태 점과 창
 const dot = document.getElementById("status-dot");
-const noticeEl = document.getElementById("notice");
-const defaultNotice = noticeEl.textContent;
 let pop = null;
 
 function paintStatus() {
@@ -169,8 +167,6 @@ document.addEventListener("click", closePop);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
 
 store.on(() => {
-  const latest = store.get("latest.json");
-  noticeEl.textContent = latest && typeof latest.notice === "string" && latest.notice ? latest.notice : defaultNotice;
   paintStatus();
   if (current && typeof current.update === "function") current.update(store);
 });
