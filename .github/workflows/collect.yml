@@ -84,6 +84,7 @@ jobs:
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
           SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+          RESTART_FLAG: ${{ runner.temp }}/restart-flag
         run: python -m collector.run --loop --minutes 330 --data data --after-slot "bash .github/scripts/commit-data.sh"
 
       - name: 마지막 푸시 재시도
@@ -97,13 +98,16 @@ jobs:
 
       - name: 다음 실행 호출
         # 루프가 실패했거나 60분보다 짧게 끝났으면 부르지 않는다 (3시간 예약 실행이 복구)
+        # 단, 멜론이 막힌 서버라 새 서버로 넘기려고 끝냈으면(표시 파일) 시간과 관계없이 바로 부른다
         if: ${{ !cancelled() && steps.loop.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           ELAPSED=$(( $(date -u +%s) - RUN_STARTED_AT ))
-          if [ "$ELAPSED" -lt 3600 ]; then
+          if [ -f "$RUNNER_TEMP/restart-flag" ]; then
+            echo "멜론이 막힌 서버라 끝냈습니다(${ELAPSED}초). 새 서버에서 다음 실행을 바로 시작합니다."
+          elif [ "$ELAPSED" -lt 3600 ]; then
             echo "실행이 60분보다 짧게 끝나(${ELAPSED}초) 다음 실행을 부르지 않습니다. 3시간 예약 실행이 다시 시작합니다."
             exit 0
           fi

@@ -25,8 +25,10 @@ SLOT_WATCHDOG_SECONDS = 330  # 정각 구간은 이용자수를 4분 50초까지
 AFTER_TIMEOUT_SECONDS = 180  # --after-slot 명령(커밋·푸시) 최대 실행 시간
 # 멜론이 응답 없이 막히면(2026-12-12 02~07시: 실행 서버 주소가 막힌 것으로 보임) 실행을 일찍 끝내
 # 다음 실행이 새 서버에서 시작되게 한다. 워크플로는 60분 넘게 돈 실행만 다음 실행을 부르므로 61분 뒤부터.
-MELON_STUCK = timedelta(minutes=15)
-MIN_RUN_BEFORE_RESTART = timedelta(minutes=61)
+MELON_STUCK = timedelta(minutes=10)
+QUICK_RESTART_WINDOW = timedelta(minutes=60)  # 이 시간 안에
+QUICK_RESTART_MAX = 3  # 이만큼 새 서버로 다시 시작했으면 더 넘기지 않고 이 서버에서 계속 시도한다
+RESTART_FLAG_ENV = "RESTART_FLAG"  # 워크플로가 주는 파일 경로. 새 서버로 넘길 때 만들어 다음 실행을 바로 부르게 한다
 DEFAULT_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
@@ -136,8 +138,9 @@ def melon_error(data) -> str:
         return "알 수 없음"
 
 
-def melon_stuck(data, now) -> bool:
-    """멜론이 MELON_STUCK 넘게 연결 오류(FetchError)로만 실패 중인지. 403·429 차단은 쉬는 시간 규칙이 따로 있어 제외."""
+def melon_stuck(data, now, started=None) -> bool:
+    """멜론이 MELON_STUCK 넘게 연결 오류(FetchError)로만 실패 중인지. 403·429 차단은 쉬는 시간 규칙이 따로 있어 제외.
+    started를 주면 이 실행이 시작한 뒤부터만 센다(앞 실행의 실패 기록 때문에 새 서버가 바로 끝나지 않게)."""
     try:
         with open(os.path.join(data, "status.json"), encoding="utf-8") as f:
             rec = json.load(f).get("melon") or {}
@@ -152,7 +155,37 @@ def melon_stuck(data, now) -> bool:
         return False
     if last_ok is not None and last_ok >= since:
         return False
+    if started is not None and started > since:
+        since = started
     return now - since >= MELON_STUCK
+
+
+def recent_restarts(data, now) -> int:
+    """QUICK_RESTART_WINDOW 안에 기록된 새 서버로 다시 시작 횟수."""
+    try:
+        items = Store(data).read_json(RUN_EVENTS, [])
+    except Exception:
+        return 0
+    n = 0
+    for e in items if isinstance(items, list) else []:
+        try:
+            at = datetime.fromisoformat(e["at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if e.get("event") == "restart" and now - at <= QUICK_RESTART_WINDOW:
+            n += 1
+    return n
+
+
+def mark_restart() -> None:
+    path = os.environ.get(RESTART_FLAG_ENV)
+    if not path:
+        return
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("restart\n")
+    except OSError as e:
+        print(f"다시 시작 표시 실패: {type(e).__name__}", flush=True)
 
 
 RUN_EVENTS = "run_events.json"
@@ -196,6 +229,7 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
     end = started + timedelta(minutes=minutes)
     record_event(data, clock, "start", f"{minutes}분 실행 시작")
     reason = "end"
+    held = False  # 다시 시작을 너무 자주 해서 이 서버에서 계속 시도 중인지(안내를 한 번만 찍는다)
     while True:
         now = clock()
         slot = floor_slot(now) + SLOT
@@ -217,12 +251,19 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
                 early.wait()
         run_after(after, runner)
         now = clock()
-        if not offline and now - started >= MIN_RUN_BEFORE_RESTART and melon_stuck(data, now):
+        if not offline and melon_stuck(data, now, started):
+            if recent_restarts(data, now) >= QUICK_RESTART_MAX:
+                if not held:
+                    print(f"[{fmt(slot)}] 멜론이 응답하지 않지만 최근 {int(QUICK_RESTART_WINDOW.total_seconds() // 60)}분 안에 "
+                          f"{QUICK_RESTART_MAX}번 새 서버로 넘겨서 이 서버에서 계속 시도합니다.", flush=True)
+                    held = True
+                continue
             print(f"[{fmt(slot)}] 멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답하지 않아 실행을 끝냅니다 "
                   f"(다음 실행이 새 서버에서 시작). 마지막 오류: {melon_error(data)}", flush=True)
             reason = "restart"
             record_event(data, clock, "restart", f"멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답 없음. "
                          f"마지막 오류: {melon_error(data)}")
+            mark_restart()
             break
     if reason == "end":
         record_event(data, clock, "end", "정해진 실행 시간이 끝남 (다음 실행이 이어서 시작)")
