@@ -194,12 +194,13 @@ test("fixedSlots: 다 받으면 알 수 없음 자리를 채우고 축소 모드
   const doc = { slots: { "30": slot({ mode: "reduced" }) }, rows };
   const o = fixedSlots(doc, "30");
   assert.equal(o.state, "done");
-  assert.equal(o.rows[1].guess, true); // 예측 없는 2위 곡은 가까운 빈자리에 알 수 없음
-  assert.equal(o.rows.length, 101);
-  assert.equal(o.rows[100].key, "s31");
+  assert.equal(o.rows[1].unknown, true); // 예측 없는 2번 자리는 숫자는 두고 곡 자리에 알 수 없음
+  assert.equal(o.rows[1].title, "알 수 없음");
+  assert.equal(o.rows.length, 102); // 예측 없는 2위 곡과 축소 모드 31위 곡은 100줄 아래
+  assert.deepEqual(o.rows.slice(100).map((r) => r.key), ["s2", "s31"]);
 });
 
-test("fixedSlots: 다 받았을 때 자리가 먼 예측 없는 곡은 100줄 아래로, 남은 빈자리는 알 수 없음", () => {
+test("fixedSlots: 다 받았을 때 예측 없는 곡은 100줄 아래로, 빈자리는 알 수 없음", () => {
   // 1~9위는 예측이 1~9로 왔고 10위 곡만 예측이 없다. 11~100위 곡은 예측 2~... 대신 일부러 빈자리를 멀리(50) 둔다.
   const rows = [];
   for (let k = 1; k <= 100; k++) rows.push(row(k, { p30: k === 50 ? 100 : k === 100 ? null : k }));
