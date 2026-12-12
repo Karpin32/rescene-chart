@@ -30,7 +30,7 @@ a { color: inherit; text-decoration: none; }
 }
 .nav a:hover { background: var(--surface-2); color: var(--text); }
 .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
-.side .theme-btn { margin-top: auto; }
+.side .finder-btn { margin-top: auto; }
 
 .theme-btn {
   display: flex; align-items: center; gap: 8px; width: 100%;
@@ -127,14 +127,14 @@ a { color: inherit; text-decoration: none; }
 
 /* 메뉴 찾기 */
 .finder-btn {
-  position: fixed; right: 24px; bottom: 24px; z-index: 15;
-  padding: 10px 16px; border-radius: 999px; border: 0; cursor: pointer;
-  font: inherit; font-weight: 700; font-size: 14px;
-  background: var(--accent); color: var(--on-accent);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer;
+  padding: 10px 12px; border-radius: 12px; font: inherit; font-weight: 700;
+  background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent);
 }
+.finder-btn::before { content: "?"; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--on-accent); color: var(--accent); font-size: 12px; font-weight: 800; }
+.finder-btn[aria-expanded="true"] { filter: brightness(1.1); }
 .finder {
-  position: fixed; right: 24px; bottom: 76px; z-index: 16;
+  position: fixed; left: 232px; bottom: 24px; z-index: 16; /* PC: 왼쪽 메뉴 바로 옆, 아래쪽 */
   width: 340px; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 120px)); overflow-y: auto;
   padding: 14px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); font-size: 14px;
@@ -155,7 +155,5 @@ a { color: inherit; text-decoration: none; }
 .finder-item p { margin: 0; color: var(--text-dim); font-size: 13px; line-height: 1.5; }
 .finder-go { display: inline-block; margin-top: 6px; font-weight: 700; color: var(--accent); }
 @media (max-width: 899px) {
-  /* 휴대폰: 더보기 창(오른쪽)과 겹치지 않게 왼쪽에 둔다 */
-  .finder-btn { right: auto; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom)); padding: 8px 14px; font-size: 13px; }
-  .finder { right: auto; left: 12px; bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .finder { left: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
 }

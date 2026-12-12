@@ -1,4 +1,4 @@
-// 화면 오른쪽 아래 "메뉴 찾기" 창. 질문은 브라우저 안에서만 처리한다(lib/guide.js).
+// "메뉴 찾기" 창. 여는 버튼은 index.html의 [data-finder-open](PC 왼쪽 메뉴, 휴대폰 더보기 안). 질문은 브라우저 안에서만 처리한다(lib/guide.js).
 import { findGuide, EXAMPLES } from "./lib/guide.js";
 
 function el(tag, cls, text) {
@@ -9,10 +9,8 @@ function el(tag, cls, text) {
 }
 
 export function mountFinder() {
-  const btn = el("button", "finder-btn", "메뉴 찾기");
-  btn.type = "button";
-  btn.setAttribute("aria-expanded", "false");
-  btn.setAttribute("aria-controls", "finder");
+  const openers = [...document.querySelectorAll("[data-finder-open]")];
+  let lastOpener = openers[0] || null;
 
   const box = el("section", "finder");
   box.id = "finder";
@@ -46,7 +44,7 @@ export function mountFinder() {
   const out = el("div", "finder-out");
   out.setAttribute("aria-live", "polite");
   box.append(head, form, chips, out);
-  document.body.append(btn, box);
+  document.body.append(box);
 
   function answer(q) {
     const r = findGuide(q);
@@ -66,14 +64,26 @@ export function mountFinder() {
 
   function setOpen(open) {
     box.hidden = !open;
-    btn.setAttribute("aria-expanded", String(open));
+    for (const b of openers) b.setAttribute("aria-expanded", String(open));
     if (open) input.focus();
   }
 
-  btn.addEventListener("click", () => setOpen(box.hidden));
-  close.addEventListener("click", () => { setOpen(false); btn.focus(); });
+  for (const b of openers) {
+    b.addEventListener("click", (e) => {
+      e.stopPropagation(); // 더보기 창 바깥 클릭으로 처리되지 않게
+      lastOpener = b;
+      const sheet = b.closest(".more-sheet"); // 휴대폰 더보기 안에서 눌렀으면 더보기는 닫는다
+      if (sheet) {
+        sheet.hidden = true;
+        document.getElementById("more-btn")?.setAttribute("aria-expanded", "false");
+      }
+      setOpen(box.hidden);
+    });
+  }
+  const back = () => { if (lastOpener && lastOpener.offsetParent) lastOpener.focus(); };
+  close.addEventListener("click", () => { setOpen(false); back(); });
   form.addEventListener("submit", (e) => { e.preventDefault(); answer(input.value); });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !box.hidden) { setOpen(false); btn.focus(); }
+    if (e.key === "Escape" && !box.hidden) { setOpen(false); back(); }
   });
 }
