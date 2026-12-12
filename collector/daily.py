@@ -1,4 +1,8 @@
-"""일간 차트 확인 (매시 :10 구간의 daily_check). collect._Run을 받아 같은 오류 처리·기록 방식을 쓴다."""
+"""일간 차트 확인 (daily_check). collect._Run을 받아 같은 오류 처리·기록 방식을 쓴다.
+
+멜론·지니·벅스(NOON_CHARTS)는 12:00~13:30에 5분마다, 그 뒤로는 매시 :10에 확인하고,
+그날 기준일(전날) 순위표를 저장하면 다음 날 12시까지 확인하지 않는다. 나머지는 매시 :10에 확인한다.
+"""
 import hashlib
 import json
 from collections import namedtuple
@@ -6,9 +10,12 @@ from datetime import datetime, timedelta
 
 from collector.http import SITE_OF
 from collector.sources import apple, bugs, genie, melon, spotify, vibe
-from collector.timeutil import KST, fmt
+from collector.timeutil import KST, fmt, in_noon_window
 
 SAME = "daily_same"  # 새 기준일(또는 내용)이 아니라 저장하지 않음
+DONE = "daily_done"  # 이번 기준일 순위표를 이미 저장해 확인하지 않음
+NOON_CHARTS = frozenset({"melon_daily", "genie_daily", "bugs_daily"})
+NOON_HOUR = 12  # 이 시각부터 새 기준일(전날)을 기다린다
 SPOTIFY_AUTH_KEY = "spotify-auth"
 SPOTIFY_AUTH_TITLE = "[수집 문제] 스포티파이 다시 로그인 필요"
 SPOTIFY_AUTH_BODY = ("스포티파이 로그인(refresh token)이 거부되어 일간 차트를 받지 못합니다. "
@@ -45,6 +52,43 @@ def _fingerprint(entries: list) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
+def _expected_day(slot):
+    """이 구간에서 기다리는 기준일: 12시 이후면 전날, 12시 전이면 그 전날(어제 12시 이후에 이미 받았어야 할 것)."""
+    return slot.date() - timedelta(days=1 if slot.hour >= NOON_HOUR else 2)
+
+
+def _already_done(run, chart: str) -> bool:
+    last = run.store.latest_daily(chart)
+    if last is None:
+        return False
+    try:
+        day = datetime.fromisoformat(last["rank_time"]).date()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return day >= _expected_day(run.slot)
+
+
+def _differs_from_stored(run, chart: str, entries: list, size=None) -> bool:
+    """마지막 저장본이 하루 전 기준일(_base_day - 1일)이고 내용이 다르면 True.
+
+    저장 뒤 다음 날 12시까지 확인을 쉬어 직전 관측이 오래되므로, 저장본과 비교해 새 기준일을 알아본다.
+    저장이 하루 넘게 비었으면 쓰지 않는다(날짜를 잘못 붙이지 않게 직전 관측 규칙만 쓴다).
+    """
+    last = run.store.latest_daily(chart)
+    if last is None:
+        return False
+    try:
+        day = datetime.fromisoformat(last["rank_time"]).date()
+    except (KeyError, TypeError, ValueError):
+        return False
+    if day != _base_day(run) - timedelta(days=1):
+        return False
+    stored = sorted(last.get("entries") or [], key=lambda e: e["rank"])
+    if size is not None:
+        stored = stored[:size]
+    return _fingerprint(stored) != _fingerprint(sorted(entries, key=lambda e: e["rank"]))
+
+
 def _changed_seen(run, chart: str, fp: str) -> bool:
     """직전 관측이 90분 이내에 있었고 내용(지문)이 달라졌으면 True."""
     prev = run.store.read_json(STATE_FILE, {})
@@ -69,7 +113,7 @@ def _remember(run, chart: str, fp: str) -> None:
 def _melon(run):
     snap = melon.parse_daily(run.client.get_json(melon.DAILY_URL), day=_base_day(run))
     fp = _fingerprint(snap["entries"])
-    seen = _changed_seen(run, "melon_daily", fp)
+    seen = _changed_seen(run, "melon_daily", fp) or _differs_from_stored(run, "melon_daily", snap["entries"])
     _remember(run, "melon_daily", fp)
     return snap if seen else None
 
@@ -86,7 +130,8 @@ def _genie(run):
 
     first = page(1)
     fp = _fingerprint(first)
-    if not _changed_seen(run, "genie_daily", fp):
+    if not (_changed_seen(run, "genie_daily", fp)
+            or _differs_from_stored(run, "genie_daily", first, size=GENIE_PAGE_SIZE)):
         _remember(run, "genie_daily", fp)
         return None
     pages = [first] + [page(n) for n in range(2, GENIE_PAGES + 1)]
@@ -140,8 +185,20 @@ def _spotify(run, creds: tuple) -> None:
 
 
 def run_daily(run) -> None:
+    hourly = run.slot.minute == 10
     for job in DAILY_JOBS:
+        if job.name not in NOON_CHARTS:
+            if hourly:
+                run.attempt(job.name, SITE_OF(job.url), lambda job=job: _one(run, job), job_key=job.name)
+            continue
+        if not (hourly or in_noon_window(run.slot)):
+            continue
+        if _already_done(run, job.name):
+            run.res["skipped"].append(f"{job.name}:{DONE}")
+            continue
         run.attempt(job.name, SITE_OF(job.url), lambda job=job: _one(run, job), job_key=job.name)
+    if not hourly:
+        return
     creds = tuple(run.env.get(k) for k in SPOTIFY_ENV)
     if not all(creds):  # 비밀값이 없으면 실패가 아니라 건너뜀 (상태 기록 없음)
         run.res["skipped"].append("spotify_kr_daily:no_secrets")
