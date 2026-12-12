@@ -45,22 +45,15 @@
 
 /* 예측 */
 .predict-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; }
-.predict-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--gap); align-items: start; }
-.c-pred { width: 64px; }
+.predict-layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
 .pending { color: var(--text-dim); font-size: 12px; opacity: 0.7; }
-.hits-sub { font-size: 14px; margin: 0 0 6px; }
-.hits-line { margin: 0 0 8px; font-size: 13px; color: var(--text-dim); }
-.hits-last .table { font-size: 13px; }
-.btn-more { margin-top: 10px; }
-.hits-summary { margin: 16px 0 0; display: grid; gap: 10px; }
-.hits-item dt { font-size: 12px; color: var(--text-dim); font-weight: 600; }
-.hits-item dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
-.hits-rule { margin: 14px 0 0; font-size: 12px; color: var(--text-dim); }
-@media (max-width: 899px) {
+@media (max-width: 1199px) {
   .predict-layout { grid-template-columns: 1fr; }
 }
 .predict-card .c-song { width: 100%; }
-.predict-card .c-pred { text-align: center; }
+.predict-card .table { font-size: 13px; }
+.predict-card .c-change { width: 48px; }
+.predict-card .c-art { width: 44px; }
 
 /* 일간 이용자 */
 .users-body { display: grid; gap: var(--gap); }
@@ -212,8 +205,6 @@
 
 /* 예측: 정렬 기준 칸과 알 수 없음 줄 */
 .predict-card .c-pos { font-weight: 800; color: var(--accent); }
-.predict-card th.c-by { color: var(--accent); }
-.predict-card td.c-by { font-weight: 700; }
 .predict-card tr.row-unknown .song-title { color: var(--text-dim); font-style: italic; }
 .predict-card tr.row-unknown .song-artist { font-size: 11px; }
 .predict-card .pos-unknown { font-size: 11px; font-weight: 700; color: var(--text-dim); white-space: nowrap; }

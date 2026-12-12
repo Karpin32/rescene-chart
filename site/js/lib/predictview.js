@@ -1,5 +1,5 @@
 // 예측 탭용 순수 함수. 화면(DOM)을 만지지 않는다.
-import { rankChange, pct } from "./format.js";
+import { rankChange } from "./format.js";
 import { isRescene } from "./melonview.js";
 
 const MINUTES = ["30", "40", "50"];
@@ -45,6 +45,20 @@ export function hourText(iso) {
 }
 const hh = hourText;
 
+const HOLD_MS = 20 * 60 * 1000; // 예측 대상 시각 + 20분까지 보여 준다
+
+// 이 예측이 이제 지울 때(대상 시각 + 20분이 지남)인지. 시각을 읽을 수 없으면 지우지 않는다.
+export function predictExpired(doc, now) {
+  const t = Date.parse((doc && doc.target_time) || "");
+  return Number.isFinite(t) && now >= t + HOLD_MS;
+}
+
+// 예측을 지운 동안 보여 줄 안내. now의 한국 시각 다음 정각을 예측 대상으로 적는다.
+export function waitText(now) {
+  const h = (new Date(now + 9 * 3600000).getUTCHours() + 1) % 24;
+  return `30분에 새 예측이 나옵니다 (${String(h).padStart(2, "0")}:00 순위 예측)`;
+}
+
 export function notice(doc) {
   const slots = (doc && doc.slots) || {};
   if (MINUTES.every((m) => !slots[m])) return `30분에 첫 예측이 나옵니다 (${hh(doc && doc.target_time)}:00 순위 예측)`;
@@ -52,44 +66,27 @@ export function notice(doc) {
   return "";
 }
 
-export function hitText(h) {
-  if (!h || !h.total) return "기록 없음";
-  return `정확 ${pct(h.exact, h.total)} · ±1 ${pct(h.within1, h.total)} (${h.hours}시간, ${h.total}곡)`;
-}
-
-// hits.last의 곡별 줄. 리센느 곡 먼저, 그다음 원래 순서. diff는 예측 - 실제(양수면 실제가 더 위).
-export function hitRows(doc, last) {
-  const byId = new Map();
-  for (const e of doc && Array.isArray(doc.rows) ? doc.rows : []) byId.set(e.song_id, e);
-  const rows = (last && Array.isArray(last.rows) ? last.rows : []).map((r) => {
-    const hasP = typeof r.predicted === "number";
-    const hasA = typeof r.actual === "number";
-    const d = hasP && hasA ? r.predicted - r.actual : null;
-    return {
-      key: r.song_id,
-      title: r.title || "",
-      predicted: r.predicted,
-      actual: r.actual,
-      predictedText: hasP ? String(r.predicted) : "",
-      actualText: hasA ? String(r.actual) : "차트 밖",
-      diff: d === null ? { text: "-", dir: "same" } : d === 0 ? { text: "일치", dir: "same" } : rankChange(d, false),
-      rescene: isRescene(byId.get(r.song_id)),
-    };
-  });
-  return [...rows.filter((r) => r.rescene), ...rows.filter((r) => !r.rescene)];
-}
-
-// 표 순서. 예측이 나오기 전에는 현재 순위 순서.
+// 표 순서. want가 없을 때 예측이 나오기 전에는 현재 순위 순서.
 // 예측이 나오면 가장 최근 분(50 > 40 > 30)의 예측 순위 순서로 정렬한다.
 // 그 분 예측을 다 받았는데(complete) 멜론이 예측을 주지 않은 곡(신곡 등)은 "알 수 없음"(guess)으로 표시하고,
 // 예측 순위의 빈자리 중 지금 순위에 가장 가까운 자리(5칸 이내, 멀면 지금 순위 자리)에 둔다. 그래도 남는 빈자리는
 // 지금 TOP100 밖 곡이 들어올 자리라 "알 수 없음" 줄(unknown)로 채운다.
 // 아직 받는 중이거나 축소 모드라 예측을 받지 않은 곡은 맨 아래에 현재 순위 순서로 둔다.
 // 반환 {by: "30"|"40"|"50"|null, rows: [{...predictRows 줄, pos, unknown, guess}]}
-export function orderPredict(doc) {
-  const rows = predictRows(doc);
+// want("30"|"40"|"50")를 주면 그 분 예측으로만 정렬하고, 변동도 그 분 예측과 비교한다.
+// 그 분 예측이 아직 없으면 {by: null, rows: []}.
+export function orderPredict(doc, want) {
+  let rows = predictRows(doc);
   const slots = (doc && doc.slots) || {};
-  const by = ["50", "40", "30"].find((m) => slots[m] && rows.some((r) => r["p" + m] !== null)) || null;
+  const ready = (m) => slots[m] && rows.some((r) => r["p" + m] !== null);
+  if (want) {
+    if (!ready(want)) return { by: null, rows: [] };
+    rows = rows.map((r) => {
+      const p = r["p" + want];
+      return { ...r, move: p === null ? { text: "", dir: "same" } : rankChange(r.rank - p, false) };
+    });
+  }
+  const by = want || ["50", "40", "30"].find(ready) || null;
   if (!by) return { by, rows: rows.map((r) => ({ ...r, pos: r.rank, unknown: false, guess: false })) };
   const k = "p" + by;
   const slot = slots[by];

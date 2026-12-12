@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { predictRows, notice, hitText, hitRows, hourText } from "../js/lib/predictview.js";
+import { predictRows, notice, hourText, predictExpired, waitText } from "../js/lib/predictview.js";
 
 const row = (rank, o = {}) => ({ rank, song_id: "s" + rank, title: "곡" + rank, artist: "가수", album_img: null, rescene_key: null, p30: null, p40: null, p50: null, ...o });
 const slot = (o = {}) => ({ time: "t", mode: "full", complete: true, requested: 100, targets: 100, failed: 0, ...o });
@@ -52,36 +52,6 @@ test("notice: 축소 모드 안내, 첫 예측 안내가 우선, 정상이면 �
   const t = "2026-12-11T21:00+09:00";
   assert.equal(notice({ target_time: t, slots: { "30": slot({ mode: "reduced" }), "40": null, "50": null } }), "접속 보호를 위해 상위 30곡만 예측을 받았습니다");
   assert.equal(notice({ target_time: t, slots: { "30": slot(), "40": null, "50": null } }), "");
-});
-
-test("hitText", () => {
-  assert.equal(hitText({ total: 97, exact: 60, within1: 88, hours: 24 }), "정확 61.9% · ±1 90.7% (24시간, 97곡)");
-  assert.equal(hitText({ total: 0, exact: 0, within1: 0, hours: 24 }), "기록 없음");
-  assert.equal(hitText(null), "기록 없음");
-});
-
-test("hitRows: 리센느 곡 먼저, 그다음 원래 순서, 차이 계산", () => {
-  const doc = { rows: [row(1), row(2, { rescene_key: "k" })] };
-  const last = { rows: [
-    { song_id: "s1", title: "곡1", predicted: 3, actual: 4 },
-    { song_id: "s2", title: "곡2", predicted: 5, actual: 2 },
-    { song_id: "zz", title: "곡3", predicted: 7, actual: 7 },
-  ] };
-  const r = hitRows(doc, last);
-  assert.deepEqual(r.map((x) => x.key), ["s2", "s1", "zz"]);
-  assert.equal(r[0].rescene, true);
-  assert.deepEqual(r[0].diff, { text: "▲3", dir: "up" }); // predicted - actual: 실제가 더 위
-  assert.deepEqual(r[1].diff, { text: "▼1", dir: "down" });
-  assert.deepEqual(r[2].diff, { text: "일치", dir: "same" });
-});
-
-test("hitRows: 차트 밖(actual null) 줄은 가짜 변동 없이 '-'", () => {
-  const r = hitRows({ rows: [] }, { rows: [{ song_id: "q", title: "빠진곡", predicted: 95, actual: null }, { song_id: "w", title: "x", predicted: null, actual: 3 }] });
-  assert.deepEqual(r[0].diff, { text: "-", dir: "same" });
-  assert.equal(r[0].actualText, "차트 밖");
-  assert.equal(r[0].predictedText, "95");
-  assert.equal(r[1].predictedText, "");
-  assert.deepEqual(r[1].diff, { text: "-", dir: "same" });
 });
 
 test("hourText: 이상한 형식도 안전", () => {
@@ -158,4 +128,33 @@ test("orderPredict: 축소 모드에서 30위 밖 곡은 알 수 없음이 아�
 test("orderPredict: 같은 예측 순위가 둘이면 현재 순위가 높은 곡 먼저", () => {
   const doc = { slots: { "30": slot(), "40": null, "50": null }, rows: [row(1, { p30: 2 }), row(2, { p30: 1 }), row(3, { p30: 2 })] };
   assert.deepEqual(orderPredict(doc).rows.slice(0, 3).map((r) => r.key), ["s2", "s1", "s3"]);
+});
+
+test("orderPredict(want): 그 분 예측으로만 정렬하고 변동도 그 분과 비교", () => {
+  const doc = { slots: { "30": slot(), "40": slot(), "50": null }, rows: [
+    row(1, { p30: 2, p40: 3 }), row(2, { p30: 1, p40: 1 }), row(3, { p30: 3, p40: 2 })] };
+  const o = orderPredict(doc, "30");
+  assert.equal(o.by, "30");
+  assert.deepEqual(o.rows.map((r) => [r.key, r.pos]), [["s2", 1], ["s1", 2], ["s3", 3]]);
+  assert.deepEqual(o.rows[1].move, { text: "▼1", dir: "down" }); // 지금 1위, 30분 예측 2위
+  assert.deepEqual(orderPredict(doc, "40").rows.map((r) => r.key), ["s2", "s3", "s1"]);
+});
+
+test("orderPredict(want): 그 분 예측이 아직 없으면 빈 줄", () => {
+  const doc = { slots: { "30": slot(), "40": null, "50": null }, rows: [row(1, { p30: 1 })] };
+  assert.deepEqual(orderPredict(doc, "50"), { by: null, rows: [] });
+});
+
+test("predictExpired: 대상 시각 + 20분부터 지운다", () => {
+  const doc = { target_time: "2026-12-12T10:00+09:00" };
+  const at = (s) => Date.parse(`2026-12-12T${s}+09:00`);
+  assert.equal(predictExpired(doc, at("09:50:00")), false);
+  assert.equal(predictExpired(doc, at("10:19:59")), false);
+  assert.equal(predictExpired(doc, at("10:20:00")), true);
+  assert.equal(predictExpired({}, at("10:30:00")), false);
+});
+
+test("waitText: 한국 시각 다음 정각, 자정 넘김", () => {
+  assert.equal(waitText(Date.parse("2026-12-12T10:25+09:00")), "30분에 새 예측이 나옵니다 (11:00 순위 예측)");
+  assert.equal(waitText(Date.parse("2026-12-12T23:25+09:00")), "30분에 새 예측이 나옵니다 (00:00 순위 예측)");
 });
