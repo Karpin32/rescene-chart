@@ -41,6 +41,7 @@ HOURLY_JOBS = (
 )
 UNMATCHED_ONLY = ("vibe", "apple", "spotify")  # 미등록 알림 대신 _unmatched에만 기록
 GIVE_UP_MINUTE = 15
+DAWN_USERS_HOURS = range(2, 7)  # 02~06시: 멜론 그래프 rank_time은 01:00에 멈추지만 이용자수 통계는 그 시간 값으로 채워진다
 DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 실패가 아님
 # 01:00~06:55: 멜론이 5분 그래프(HOT100·TOP100)를 주지 않는다("매일 오전 07시부터 제공"). 요청하지 않는다.
 FIVE_OFF_HOURS = range(1, 7)
@@ -325,6 +326,27 @@ class _Run:
                 return self.store.has_snapshot(job.name, hour)
         return False
 
+    def _dawn_graph(self, g: dict, hour: datetime) -> "dict | None":
+        """새벽(02~06시) 이용자수 규칙. 그래프 rank_time은 그날 01:00에 멈추지만 통계는 매시 그 시간 값으로 채워진다.
+
+        받은 시각이 이번 시(hour)이고, rank_time이 같은 날 01:00이며, 통계가 차고, 직전 시간 파일과 숫자가 다를 때만
+        rank_time을 hour로 바꾼 사본(melon_rank_time에 원래 값)을 돌려준다. 아니면 None."""
+        if hour.hour not in DAWN_USERS_HOURS:
+            return None
+        now = self.client.clock().astimezone(KST)
+        if now.replace(minute=0, second=0, microsecond=0) != hour:
+            return None
+        rt = _kst(g["rank_time"])
+        if rt != hour.replace(hour=1) or not melon.chart_graph_complete(g):
+            return None
+        prev = hour - timedelta(hours=1)
+        old = self.store.read_json(f"users/{prev:%Y-%m-%d}/{prev:%H}.json", None)
+        if melon.chart_graph_complete(old):
+            cur = {x["song_id"]: x["users"] for x in g["songs"]}
+            if cur == {x["song_id"]: x["users"] for x in old["songs"]}:
+                return None  # 직전 시간과 같은 숫자 = 아직 안 바뀐 값
+        return {**g, "rank_time": fmt(hour), "melon_rank_time": g["rank_time"]}
+
     def users_early(self) -> bool:
         """정각 구간에서 4분부터 15초 간격으로 이용자수 그래프를 확인한다. 새 값을 저장했으면 True.
 
@@ -349,6 +371,10 @@ class _Run:
                 return False
             g = got["g"]
             fresh = _kst(g["rank_time"]).replace(minute=0) == hour and melon.chart_graph_complete(g)
+            if not fresh:
+                dawn = self._dawn_graph(g, hour)
+                if dawn is not None:
+                    g, fresh = dawn, True
             self._seen("melon_chart_graph", hour, fresh)
             if fresh:
                 self.status.ok("melon")
@@ -369,8 +395,9 @@ class _Run:
             g = melon.parse_chart_graph(self.client.get_json(melon.CHART_GRAPH))
             got = _kst(g["rank_time"]).replace(minute=0)  # 시 단위로 비교
             done = got >= hour and melon.chart_graph_complete(g)  # 통계까지 찬 값만 새 값
-            self._seen("melon_chart_graph", hour, done)
-            if (done or got > hour or self.slot.minute >= GIVE_UP_MINUTE or polls >= GRAPH_POLLS
+            dawn = None if done else self._dawn_graph(g, hour)
+            self._seen("melon_chart_graph", hour, done or dawn is not None)
+            if (done or dawn is not None or got > hour or self.slot.minute >= GIVE_UP_MINUTE or polls >= GRAPH_POLLS
                     or self.client.graph_polls_this_hour() >= GRAPH_POLLS_PER_HOUR or not self._can_poll()):
                 break
             polls += 1
@@ -378,7 +405,11 @@ class _Run:
             self.client.count_graph_poll()
             self.client.sleep(POLL_GAP)
         self.status.ok("melon")
-        if got == hour:
+        if dawn is not None:
+            self.store.save_chart_graph(dawn)
+            self.status.ok("melon_chart_graph")
+            self.res["done"].append("melon_chart_graph")
+        elif got == hour:
             self.store.save_chart_graph(g)  # 통계가 비어도 그래프 점은 저장한다
             if melon.chart_graph_complete(g):
                 self.status.ok("melon_chart_graph")
@@ -387,6 +418,8 @@ class _Run:
                 self.res["skipped"].append("melon_chart_graph:nostats")  # 다음 구간에 다시 받는다
         elif got > hour or self.slot.minute < GIVE_UP_MINUTE:
             self.res["skipped"].append("melon_chart_graph:pending")  # 다음 구간에 다시 시도
+        elif hour.hour in DAWN_USERS_HOURS and got == hour.replace(hour=1):
+            self.res["skipped"].append("melon_chart_graph:no_update")  # 새벽 01:00 그래프는 통계가 안 바뀔 수 있어 실패가 아니다
         else:
             self.status.fail("melon_chart_graph", "stale")
             self.res["failed"].append("melon_chart_graph")

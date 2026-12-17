@@ -14,6 +14,7 @@ from collector.collect import GRAPH_POLLS, GRAPH_POLLS_PER_HOUR, MAX_POLLS_PER_H
 from collector.offline import HOURLY, Net, edit_json, fixtures, raw, set_time
 from collector.select import CHARTS as REPORT_CHARTS, select_report_targets
 from collector.songs import load_songs
+from collector.sources import melon
 from collector.status import Status
 from collector.store import Store
 from collector.timeutil import KST
@@ -64,6 +65,15 @@ def cg_nostats(hour, day="2026.12.11"):
         set_time(day, hour)(d)
         for g in d["response"]["GRAPHDATALIST"]:
             g.pop("CHARTSTATIC", None)
+    return edit_json("melon_chart_graph.json", fn)
+
+
+def cg_users(hour, add, day="2026.12.11"):
+    """cg_body와 같되 모든 곡의 이용자 수(CHARTSTATIC의 SUMMCNT)에 add를 더한 응답."""
+    def fn(d):
+        set_time(day, hour)(d)
+        for g in d["response"]["GRAPHDATALIST"]:
+            g["CHARTSTATIC"]["SUMMCNT"] += add
     return edit_json("melon_chart_graph.json", fn)
 
 
@@ -1077,6 +1087,75 @@ class CollectTest(unittest.TestCase):
         self.set_polls(MAX_POLLS_PER_HOUR, hour="2026-12-11T18")
         self.run_at(18, 5, day=11)
         self.assertEqual(self.net.calls.count("chart_graph"), 1)
+
+    # ---- 새벽(02~06시) 이용자수: 그래프 rank_time은 01:00에 멈추고 통계만 그 시간 값으로 바뀐다 ----
+    def dawn_setup(self, hour, prev=None):
+        """다른 차트는 hour시 값. prev가 있으면 그 시 파일을 기본 숫자로 미리 저장한다."""
+        self.net.bodies = Seq(fixtures("2026.12.11", f"{hour:02d}:00"))
+        if prev is not None:
+            self.store.save_chart_graph(melon.parse_chart_graph(json.loads(cg_body(f"{prev:02d}:00"))))
+
+    def test_dawn_users_saved_at_05_slot(self):
+        self.dawn_setup(3, prev=2)
+        self.net.bodies.q["chart_graph"] = [cg_users("01:00", 70)]
+        res = self.run_at(3, 5, day=11)
+        saved = self.read("users/2026-12-11/03.json")
+        self.assertEqual(saved["rank_time"], "2026-12-11T03:00+09:00")
+        self.assertEqual(saved["melon_rank_time"], "2026-12-11T01:00+09:00")
+        self.assertIn("melon_chart_graph", res["done"])
+        self.assertFalse(self.exists("users/2026-12-11/01.json"))  # 01시 파일을 새로 쓰지 않음
+
+    def test_dawn_users_checked_early_in_00_slot(self):
+        self.dawn_setup(3, prev=2)
+        self.net.bodies.q["chart_graph"] = [cg_nostats("01:00"), cg_users("01:00", 70)]
+        slot = datetime(2026, 12, 11, 3, 0, tzinfo=KST)
+        self.clock.t = slot
+        res = run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs, checkpoint=lambda: None)
+        self.assertEqual(self.net.calls.count("chart_graph"), 2)
+        self.assertEqual(self.read("users/2026-12-11/03.json")["rank_time"], "2026-12-11T03:00+09:00")
+        self.assertIn("melon_chart_graph", res["done"])
+
+    def test_dawn_users_empty_stats_not_saved(self):
+        self.dawn_setup(3, prev=2)
+        self.net.bodies.q["chart_graph"] = [cg_nostats("01:00")]
+        res = self.run_at(3, 5, day=11)
+        self.assertFalse(self.exists("users/2026-12-11/03.json"))
+        self.assertNotIn("melon_chart_graph", res["failed"])
+
+    def test_dawn_users_same_as_previous_hour_not_saved(self):
+        self.dawn_setup(3, prev=2)
+        self.net.bodies.q["chart_graph"] = [cg_body("01:00")]
+        res = self.run_at(3, 5, day=11)
+        self.assertFalse(self.exists("users/2026-12-11/03.json"))
+        self.assertIn("melon_chart_graph:pending", res["skipped"])
+
+    def test_dawn_users_other_day_0100_ignored(self):
+        self.dawn_setup(3, prev=2)
+        self.net.bodies.q["chart_graph"] = [cg_users("01:00", 70, day="2026.12.10")]
+        self.run_at(3, 5, day=11)
+        self.assertFalse(self.exists("users/2026-12-11/03.json"))
+
+    def test_non_dawn_hour_ignores_0100_graph(self):
+        self.graph_slot_bodies()
+        self.net.bodies.q["chart_graph"] = [cg_users("01:00", 70)]
+        self.run_at(18, 5, day=11)
+        self.assertFalse(self.exists("users/2026-12-11/18.json"))
+
+    def test_dawn_users_not_failed_after_15(self):
+        self.dawn_setup(3, prev=2)
+        self.net.bodies.q["chart_graph"] = [cg_body("01:00")]
+        res = self.run_at(3, 15, day=11)  # 15분 이후(:20은 정각 구간이 아님)
+        self.assertNotIn("melon_chart_graph", res["failed"])
+        self.assertIn("melon_chart_graph:no_update", res["skipped"])
+        self.assertIsNone(self.site("melon_chart_graph").get("last_error"))
+        self.assertFalse(self.exists("users/2026-12-11/03.json"))
+
+    def test_dawn_users_first_dawn_hour_compares_with_01(self):
+        self.dawn_setup(2, prev=1)
+        self.net.bodies.q["chart_graph"] = [cg_users("01:00", 70)]
+        res = self.run_at(2, 5, day=11)
+        self.assertEqual(self.read("users/2026-12-11/02.json")["rank_time"], "2026-12-11T02:00+09:00")
+        self.assertIn("melon_chart_graph", res["done"])
 
     def test_chart_graph_stale_at_dawn_too(self):
         self.net.bodies = Seq(fixtures("2026.12.11", "03:00"))
