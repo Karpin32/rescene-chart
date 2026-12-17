@@ -30,7 +30,15 @@ a { color: inherit; text-decoration: none; }
 }
 .nav a:hover { background: var(--surface-2); color: var(--text); }
 .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
-.side .finder-btn { margin-top: auto; }
+.side .notice-wrap { margin-top: auto; }
+/* 리뿌: 왼손 끝(그림 높이의 805/846)이 알림 상자 윗변에 오고, 그 아래(몸 아래쪽)는 상자 뒤로 숨는다 */
+.notice-wrap { position: relative; padding-top: 92px; }
+.notice-deco { position: absolute; right: 8px; top: 0; width: 80px; height: 96px; z-index: 0; pointer-events: none; user-select: none; }
+.notice-wrap .notice-box { position: relative; z-index: 1; }
+.side-tools { display: flex; gap: 8px; }
+.side-tools .theme-btn { width: 42px; flex: none; justify-content: center; padding: 10px 0; font-size: 16px; cursor: pointer; }
+.side-tools .finder-btn { flex: 1; min-width: 0; }
+.side-tools { margin-top: 8px; }
 
 .theme-btn {
   display: flex; align-items: center; gap: 8px; width: 100%;
@@ -162,3 +170,43 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 899px) {
   .finder { left: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+
+/* 새로운 알림 */
+.notice-box {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2);
+}
+.notice-title { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--accent); }
+.notice-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.notice-empty { font-size: 12px; color: var(--text-dim); }
+.notice-item { font-size: 12px; line-height: 1.45; padding-top: 8px; border-top: 1px solid var(--line); }
+.notice-item:first-child { padding-top: 0; border-top: 0; }
+.notice-head { display: flex; align-items: baseline; gap: 6px; }
+.notice-head time { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.notice-item p { margin: 2px 0 0; color: var(--text-dim); }
+.notice-item.fresh .notice-head strong::after {
+  content: "NEW"; margin-left: 6px; padding: 0 5px; border-radius: 6px; font-size: 10px; font-weight: 800;
+  background: var(--accent); color: var(--on-accent);
+}
+.notice-go { display: inline-block; margin-top: 4px; font-weight: 700; color: var(--accent); }
+#more-btn.has-notice { position: relative; }
+#more-btn.has-notice::after {
+  content: ""; position: absolute; top: 6px; right: calc(50% - 22px); width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent);
+}
+/* 새 알림이 들어오면 7초 동안 눈에 띄게: 상자 테두리가 빛나고 새 글이 깜박인다 */
+.notice-box.notice-alert { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.notice-item.notice-flash { background: var(--accent-soft); border-radius: 8px; margin: 0 -6px; padding: 6px; }
+.notice-item.notice-flash + .notice-item { border-top: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .notice-box.notice-alert { animation: notice-glow 1s ease-in-out 7; }
+  .notice-item.notice-flash { animation: notice-blink 1s ease-in-out 7; }
+  @keyframes notice-glow {
+    0%, 100% { box-shadow: 0 0 0 3px var(--accent-soft); }
+    50% { box-shadow: 0 0 0 6px var(--accent-soft), 0 0 18px var(--accent); }
+  }
+  @keyframes notice-blink {
+    0%, 100% { background: var(--accent-soft); }
+    50% { background: color-mix(in srgb, var(--accent) 38%, var(--surface-2)); }
+  }
+}
+.more-sheet .notice-go { padding: 0; border-radius: 0; }

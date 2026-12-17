@@ -3,6 +3,7 @@ import { DATA_BASE, DEFAULT_POLL_MS, RAW_POLL_MS } from "./config.js";
 import { createStore } from "./data.js";
 import { statusLevel, sourceRows } from "./lib/status.js";
 import { mountFinder } from "./finder.js";
+import { mountNotices } from "./notices.js";
 
 const ROUTES = {
   "/": { key: "main", title: "메인" },
@@ -84,7 +85,13 @@ function themeLabel() {
   return root.dataset.theme === "dark" ? "☀ 라이트 모드" : "☾ 다크 모드";
 }
 function paintThemeButtons() {
-  for (const b of document.querySelectorAll("[data-theme-toggle]")) b.textContent = themeLabel();
+  const label = themeLabel();
+  for (const b of document.querySelectorAll("[data-theme-toggle]")) {
+    // 작은 단추(data-compact)는 그림 글자만 보이고, 이름은 읽기용으로 둔다.
+    b.textContent = "compact" in b.dataset ? label.split(" ")[0] : label;
+    b.setAttribute("aria-label", label.replace(/^\S+ /, ""));
+    b.title = label.replace(/^\S+ /, "");
+  }
 }
 for (const b of document.querySelectorAll("[data-theme-toggle]")) {
   b.addEventListener("click", () => {
@@ -179,3 +186,6 @@ show();
 
 // 메뉴 찾기
 mountFinder();
+
+// 새로운 알림
+mountNotices(store);
