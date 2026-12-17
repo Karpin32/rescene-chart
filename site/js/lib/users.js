@@ -13,14 +13,8 @@ function dir(n) {
   return n > 0 ? "up" : n < 0 ? "down" : "same";
 }
 
-// 두 시각 사이가 몇 시간인지(반올림). 읽을 수 없으면 null.
-function hoursBetween(later, earlier) {
-  const a = Date.parse(later || ""), b = Date.parse(earlier || "");
-  return Number.isFinite(a) && Number.isFinite(b) ? Math.round((a - b) / 3600000) : null;
-}
-
 // hours: 최신 시각이 앞. 증감은 아래 줄 중 값이 있는 가장 가까운 기록과의 차이.
-// 바로 1시간 전 기록이 비어 있으면 더 이전 기록과 비교하고, since에 "N시간 전 대비"를 적는다.
+// 바로 1시간 전 기록이 비어 있으면 더 이전 기록과 비교한다.
 export function hourRows(hours) {
   const list = Array.isArray(hours) ? hours : [];
   return list.map((h, i) => {
@@ -31,8 +25,6 @@ export function hourRows(hours) {
       if (prev) {
         const d = h.users - prev.users;
         diff = { text: signed(d), dir: dir(d) };
-        const gap = hoursBetween(h.time, prev.time);
-        if (gap !== null && gap > 1) diff.since = `${gap}시간 전 대비`;
       }
     }
     const hour = p ? Number(p.h) : null;

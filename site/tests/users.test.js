@@ -20,7 +20,7 @@ test("hourRows: 감소와 같음", () => {
 
 test("hourRows: 1시간 전 값이 비면 값이 있는 더 이전 기록과 비교하고 몇 시간 전인지 적는다", () => {
   const rows = hourRows([h("23", 1000), h("22", null), h("21", null), h("20", 500)]);
-  assert.deepEqual(rows[0].diff, { text: "+500", dir: "up", since: "3시간 전 대비" });
+  assert.deepEqual(rows[0].diff, { text: "+500", dir: "up" });
   assert.deepEqual(rows[1].diff, { text: "", dir: "" }); // 지금 값이 없으면 증감도 없다
   assert.equal(rows[1].users, "");
   assert.deepEqual(rows[3].diff, { text: "", dir: "" }); // 더 이전 기록이 없다
@@ -31,7 +31,7 @@ test("hourRows: 날짜를 넘어가도 시간 차이를 센다", () => {
     { time: "2026-12-12T01:00+09:00", users: 900 },
     { time: "2026-12-11T22:00+09:00", users: 1000 },
   ]);
-  assert.deepEqual(rows[0].diff, { text: "-100", dir: "down", since: "3시간 전 대비" });
+  assert.deepEqual(rows[0].diff, { text: "-100", dir: "down" });
 });
 
 test("hourRows: 아래 줄이 모두 비어 있으면 증감이 빈다", () => {
