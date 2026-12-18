@@ -1,9 +1,9 @@
 // 관리자 페이지 "수집 기록": 언제 받았고 언제 사이트에 반영됐나 + 수집기 실행 기록 + 디시 첫 글 비교.
 // 반영 시각은 수집기가 쌓는 log/reflect.json, 멜론에서 받은 시각은 timing/<월>.json, 실행 기록은 run_events.json(모두 data 브랜치).
-// 디시 비교는 사용자가 며칠 비교한 뒤 지우기로 한 임시 기능(2026-12-18): 목록 1페이지 제목·시각만, 10분에 한 번.
+// 디시 비교는 사용자가 며칠 비교한 뒤 지우기로 한 임시 기능(2026-12-18).
+// 워커에서 디시를 받으면 403으로 막혀(우회하지 않음), 사용자 PC 기록기가 모은 제목·시각을 /dc/upload로 보내 준다.
 
 export const DATA_RAW = "https://raw.githubusercontent.com/Karpin32/rescene-chart/data/";
-export const DC_URL = "https://gall.dcinside.com/mgallery/board/lists/?id=gaon&page=1";
 export const DC_KEEP_MS = 3 * 86400000;
 export const SHOW_HOURS = 48;
 
@@ -30,6 +30,20 @@ export function parseDc(page) {
 
 // "2026-12-18 13:04:05"(한국 시각) -> 밀리초
 const kstMs = (s) => Date.parse(String(s).replace(" ", "T") + "+09:00");
+
+// PC 기록기가 보낸 디시 시각만 받아들인다(모양이 다르면 버림).
+const AT = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+export const DC_UPLOAD_MAX = 1000;
+export function cleanDcRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  const out = [];
+  for (const x of rows.slice(-DC_UPLOAD_MAX)) {
+    if (!x || typeof x !== "object") continue;
+    const no = String(x.no ?? ""), at = String(x.at ?? ""), title = String(x.title ?? "").trim().slice(0, 60);
+    if (/^\d{1,12}$/.test(no) && AT.test(at) && STAMP.test(title)) out.push({ no, at, title });
+  }
+  return out;
+}
 
 export function mergeDc(old, fresh, nowMs) {
   const by = new Map();

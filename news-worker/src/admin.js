@@ -39,7 +39,7 @@ export function adminPage() {
 <section class="card"><h2 style="font-size:16px;margin:0 0 6px">수집기 실행 기록 (시작·끝·새 서버로 다시 시작)</h2>
 <p class="help">수집기는 GitHub 서버에서 약 5시간 반씩 돌고 다음 실행으로 넘어갑니다. 멜론이 15분 넘게 응답하지 않으면 일찍 끝내고 새 서버에서 다시 시작하며, 그 경우 빨간색으로 남습니다.</p><div class="tw" id="runs"></div></section>
 <section class="card"><div class="row" style="justify-content:space-between"><h2 style="font-size:16px;margin:0">언제 받았고 언제 사이트에 반영됐나</h2><span class="muted" id="logAt"></span></div>
-<p class="help">멜론에서 받음 = 수집기가 멜론에서 새 값을 처음 받은 시각. 사이트 반영 = 그 데이터가 저장소에 올라가 사이트가 읽을 수 있게 된 시각. +분 초는 기준 시각(정각·30·40·50분)에서 지난 시간. 디시 첫 글 = 써클차트 갤러리에 그 시각 글이 처음 올라온 시각(10분마다 목록 확인, 며칠 비교 후 없앨 임시 기능). 리센느 곡 반영 = With·백화요란·Finest Thing이 모두 올라간 시각, 30곡 반영 = 30곡이 올라간 시각, 전체 반영 = 다 받은 시각. 빠름·느림은 디시 첫 글과 비교. 반영 시각은 반영 기록을 남기기 시작한 뒤부터 보입니다.</p>
+<p class="help">멜론에서 받음 = 수집기가 멜론에서 새 값을 처음 받은 시각. 사이트 반영 = 그 데이터가 저장소에 올라가 사이트가 읽을 수 있게 된 시각. +분 초는 기준 시각(정각·30·40·50분)에서 지난 시간. 디시 첫 글 = 써클차트 갤러리에 그 시각 글이 처음 올라온 시각(내 PC 기록기가 켜져 있을 때 10분마다 목록 확인해 보내 줌, 며칠 비교 후 없앨 임시 기능). 리센느 곡 반영 = With·백화요란·Finest Thing이 모두 올라간 시각, 30곡 반영 = 30곡이 올라간 시각, 전체 반영 = 다 받은 시각. 빠름·느림은 디시 첫 글과 비교. 반영 시각은 반영 기록을 남기기 시작한 뒤부터 보입니다.</p>
 <p class="muted" id="dcLast"></p><div class="tw" id="hours"></div></section>
 </div>
 <div id="newsView">
@@ -196,7 +196,7 @@ async function loadLog() {
   const j = await call("log"); if (!j) { $("logAt").textContent = "불러오지 못했습니다"; return; }
   $("logAt").textContent = fmt(j.generated_at) + " 기준";
   const dl = j.dc_last;
-  $("dcLast").textContent = dl ? "디시 목록 마지막 확인: " + fmt(dl.at) + (dl.error ? " (실패: " + dl.error + ")" : " (" + dl.found + "건)") : "디시 목록은 아직 확인 전입니다 (10분마다 확인)";
+  $("dcLast").textContent = dl ? "디시 시각 마지막으로 받음(내 PC 기록기): " + fmt(dl.at) + " (" + dl.found + "건" + (dl.pc_error ? ", PC에서 디시 확인 실패: " + dl.pc_error : "") + ")" : "디시 시각을 아직 받지 못했습니다 (PC에서 수집 기록기를 켜야 10분마다 옵니다)";
   const runs = j.runs || [];
   $("runs").replaceChildren(runs.length ? table([
     ["시각", "lh", (e) => (e.at || "").replace("T", " ").slice(0, 19)],

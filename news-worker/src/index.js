@@ -8,7 +8,7 @@ import { parseFeed, candidates, maxAge, merge } from "./rss.js";
 import { COOKIE, checkToken, makeToken, readCookie, samePassword, sessionCookie } from "./auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "./publish.js";
 import { ADMIN_JS, adminPage, loginPage } from "./admin.js";
-import { DATA_RAW, DC_URL, buildLog, mergeDc, parseDc, timingMonths } from "./logs.js";
+import { DATA_RAW, buildLog, cleanDcRows, mergeDc, timingMonths } from "./logs.js";
 
 const UA = "Mozilla/5.0 (compatible; rescene-news/1.0)";
 const LOGIN_FAIL_MAX = 10; // IP당 한 시간 실패 상한
@@ -110,20 +110,23 @@ async function findCand(env, id) {
   return list.find((c) => c.id === id) || null;
 }
 
-// 디시 목록 1페이지를 한 번 받아 "[HH:MM]" 글 시각만 쌓는다(임시 비교용). 막히면 그대로 실패로 남기고 우회하지 않는다.
-async function fetchDc(env) {
-  const at = nowIso();
+// PC 기록기가 모은 디시 글 시각을 받는다(임시 비교용). 비밀 키(DC_UPLOAD_KEY)가 맞을 때만.
+const DC_BODY_MAX = 300000;
+async function dcUpload(req, env) {
+  if (req.method !== "POST") return json({ error: "잘못된 요청" }, 405);
+  const auth = req.headers.get("Authorization") || "";
+  const key = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!env.DC_UPLOAD_KEY || !(await samePassword(key, env.DC_UPLOAD_KEY))) return json({ error: "키가 맞지 않습니다" }, 401);
+  const text = await req.text();
+  if (text.length > DC_BODY_MAX) return json({ error: "너무 큽니다" }, 413);
+  let body;
+  try { body = JSON.parse(text); } catch { return json({ error: "잘못된 요청" }, 400); }
+  const rows = cleanDcRows(body.rows);
   const doc = await getJson(env, "dc", { rows: [], last: null });
-  try {
-    const r = await fetch(DC_URL, { headers: { "User-Agent": UA, Accept: "text/html" } });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const rows = parseDc(await r.text());
-    doc.rows = mergeDc(doc.rows, rows, Date.now());
-    doc.last = { at, found: rows.length };
-  } catch (e) {
-    doc.last = { at, error: String(e.message || e).slice(0, 200) };
-  }
-  await env.NEWS.put("dc", JSON.stringify(doc)); // 한 키에 묶어 KV 쓰기를 10분에 한 번으로
+  doc.rows = mergeDc(doc.rows, rows, Date.now());
+  doc.last = { at: nowIso(), found: rows.length, from: "pc", pc_error: body.error ? String(body.error).slice(0, 200) : null };
+  await env.NEWS.put("dc", JSON.stringify(doc));
+  return json({ ok: true, kept: doc.rows.length });
 }
 
 async function rawJson(path) {
@@ -190,6 +193,7 @@ export default {
       const pub = await getJson(env, "pub", { updated_at: null, items: [] });
       return json(pub, 200, { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" });
     }
+    if (p === "/dc/upload") return dcUpload(req, env);
     if (p === "/admin/app.js") {
       return new Response(ADMIN_JS, { headers: { "Content-Type": "text/javascript; charset=utf-8", ...ADMIN_HEADERS } });
     }
@@ -207,6 +211,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runFeeds(env, feedsForSlot(event.scheduledTime)), fetchDc(env)]));
+    ctx.waitUntil(runFeeds(env, feedsForSlot(event.scheduledTime)));
   },
 };

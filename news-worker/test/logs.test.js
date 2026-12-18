@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildLog, dcIndex, mergeDc, parseDc, timingMonths } from "../src/logs.js";
+import { buildLog, cleanDcRows, dcIndex, mergeDc, parseDc, timingMonths } from "../src/logs.js";
 
 // 디시 목록과 같은 모양의 작은 견본(실제 글 아님)
 const PAGE = `
@@ -62,4 +62,16 @@ test("달이 바뀐 직후에는 지난달 수집 시각 파일도 본다", () =
   assert.deepEqual(timingMonths(Date.parse("2026-12-18T12:00:00+09:00")), ["2026-12"]);
   assert.deepEqual(timingMonths(Date.parse("2027-01-01T00:30:00+09:00")), ["2026-12", "2027-01"]);
   assert.deepEqual(timingMonths(Date.parse("2026-12-31T23:30:00+09:00")), ["2026-12"]); // UTC로는 31일 14시30분
+});
+
+test("PC에서 보낸 디시 시각은 모양이 맞는 것만 받는다", () => {
+  const got = cleanDcRows([
+    { no: "101", at: "2026-12-18 13:01:05", title: "[13:00] 멜론 TOP 100" },
+    { no: "x", at: "2026-12-18 13:01:05", title: "[13:00] a" },
+    { no: "102", at: "어제", title: "[13:00] a" },
+    { no: "103", at: "2026-12-18 13:01:05", title: "잡담" },
+    null, "문자",
+  ]);
+  assert.deepEqual(got, [{ no: "101", at: "2026-12-18 13:01:05", title: "[13:00] 멜론 TOP 100" }]);
+  assert.deepEqual(cleanDcRows("아님"), []);
 });
