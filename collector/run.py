@@ -222,6 +222,14 @@ def code_update(slot, now, end, runner, rejected: set) -> "str | None":
     return None
 
 
+# 새 코드 테스트에는 깃허브 실행 표시(GITHUB_SHA 등)를 넘기지 않는다.
+# 넘기면 테스트 안의 반복 실행이 또 새 코드를 받아 테스트를 돌리는 일이 끝없이 이어져 시간 제한에 걸린다(2026-12-18 발견).
+def test_env() -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_SHA", "GITHUB_REF_NAME")}
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 def new_code_ok(sha: str, runner) -> bool:
     """새 커밋을 임시 폴더에 받아 전체 테스트(오프라인)를 돌린다. 통과면 True. 임시 폴더는 지운다."""
     base = os.environ.get("RUNNER_TEMP") or os.path.join(os.path.dirname(DEFAULT_DATA), ".tmp")
@@ -235,7 +243,7 @@ def new_code_ok(sha: str, runner) -> bool:
             return False
         res = runner([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=path,
                      capture_output=True, encoding="utf-8", errors="replace", timeout=UPDATE_TEST_TIMEOUT,
-                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                     env=test_env())
         return res.returncode == 0
     finally:
         run_git("worktree", "remove", "--force", path)

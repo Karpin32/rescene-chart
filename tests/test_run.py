@@ -27,8 +27,16 @@ class FakeTime:
         self.t += timedelta(seconds=sec)
 
 
+def clear_actions_env(case):
+    """깃허브 실행 환경에서 테스트를 돌려도 진짜 새 코드 확인(git)을 하지 않게 실행 표시를 지운다."""
+    for k in ("GITHUB_SHA", "GITHUB_REF_NAME"):
+        if k in os.environ:
+            case.addCleanup(os.environ.__setitem__, k, os.environ.pop(k))
+
+
 class RunTest(unittest.TestCase):
     def setUp(self):
+        clear_actions_env(self)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
@@ -350,6 +358,9 @@ class CodeUpdateTest(unittest.TestCase):
         self.assertEqual(len(unit), 1)
         self.assertEqual(unit[0]["timeout"], run.UPDATE_TEST_TIMEOUT)
         self.assertNotEqual(os.path.abspath(unit[0]["cwd"]), os.path.abspath(os.getcwd()))
+        # 새 코드 테스트에는 실행 표시를 넘기지 않는다(넘기면 테스트 속에서 또 새 코드를 받는 일이 끝없이 이어짐)
+        self.assertNotIn("GITHUB_SHA", unit[0]["env"])
+        self.assertNotIn("GITHUB_REF_NAME", unit[0]["env"])
 
     def test_loop_hands_off_and_flags_update(self):
         ft = FakeTime(kst(22, 3))
