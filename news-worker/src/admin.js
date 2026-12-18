@@ -76,7 +76,7 @@ function meta(c) { return el("div", "meta", c.country + " · " + c.outlet + " ·
 function paint() {
   const tb = $("tabs"); tb.replaceChildren();
   for (const t of S.tabs) { const n = S.candidates.filter((c) => c.tab === t.key && !c.hidden && !c.published).length; const b = el("button", t.key === tab ? "on" : "", t.name + (n ? " (" + n + ")" : "")); b.type = "button"; b.onclick = () => { tab = t.key; paint(); }; tb.append(b); }
-  const lf = S.last_fetch; $("last").textContent = lf ? "마지막 자동 받기: " + fmt(lf.at) + " (" + lf.results.map((r) => r.feed + (r.error ? " 실패" : " " + r.found + "건")).join(", ") + ")" : "아직 받은 적 없음";
+  const lf = S.last_fetch; $("last").textContent = lf ? "마지막 자동 받기: " + fmt(lf.at) + (lf.colo ? " · " + lf.colo + " 서버" : "") + " (" + lf.results.map((r) => r.feed + (r.error ? " 실패" : " " + r.found + "건")).join(", ") + ")" : "아직 받은 적 없음";
   $("initial").checked = !!S.initial;
   const showHidden = $("showHidden").checked;
   const box = $("cands"); box.replaceChildren();

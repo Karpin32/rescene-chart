@@ -41,14 +41,31 @@ async function fetchFeed(env, feed, initial) {
   return { feed: feed.id, found: found.length, changed };
 }
 
+// 이번 실행이 어느 데이터센터에서 돌았는지(야후가 유럽 접속을 막아 확인용으로 남긴다)
+async function whereRun() {
+  try {
+    const t = await (await fetch("https://www.cloudflare.com/cdn-cgi/trace")).text();
+    return (/^colo=(\w+)/m.exec(t) || [])[1] || null;
+  } catch { return null; }
+}
+
 async function runFeeds(env, feeds) {
   const out = [];
-  const initial = await initialMode(env);
+  const [initial, colo] = await Promise.all([initialMode(env), whereRun()]);
   for (const f of feeds) {
     try { out.push(await fetchFeed(env, f, initial)); } catch (e) { out.push({ feed: f.id, error: String(e.message || e) }); }
   }
-  await env.NEWS.put("last_fetch", JSON.stringify({ at: nowIso(), results: out }));
+  await env.NEWS.put("last_fetch", JSON.stringify({ at: nowIso(), colo, results: out }));
   return out;
+}
+
+// 정해진 시각 실행이 자기 자신을 불러(서비스 바인딩) 도쿄 쪽에서 받게 한다. 비밀 키가 맞을 때만.
+async function internalRun(req, env) {
+  if (req.method !== "POST" || !env.SESSION_KEY || !(await samePassword(req.headers.get("X-Run-Key") || "", env.SESSION_KEY))) {
+    return new Response("없는 주소", { status: 404 });
+  }
+  const { t } = await req.json().catch(() => ({}));
+  return json({ ok: true, results: await runFeeds(env, feedsForSlot(Number(t) || Date.now())) });
 }
 
 function json(obj, status = 200, extra = {}) {
@@ -194,6 +211,7 @@ export default {
       return json(pub, 200, { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" });
     }
     if (p === "/dc/upload") return dcUpload(req, env);
+    if (p === "/internal/run") return internalRun(req, env);
     if (p === "/admin/app.js") {
       return new Response(ADMIN_JS, { headers: { "Content-Type": "text/javascript; charset=utf-8", ...ADMIN_HEADERS } });
     }
@@ -211,6 +229,10 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runFeeds(env, feedsForSlot(event.scheduledTime)));
+    if (!env.SELF || !env.SESSION_KEY) { ctx.waitUntil(runFeeds(env, feedsForSlot(event.scheduledTime))); return; }
+    ctx.waitUntil(env.SELF.fetch("https://rescene-news.internal/internal/run", {
+      method: "POST", headers: { "X-Run-Key": env.SESSION_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ t: event.scheduledTime }),
+    }).catch(() => runFeeds(env, feedsForSlot(event.scheduledTime))));
   },
 };

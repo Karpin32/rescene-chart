@@ -12,3 +12,12 @@ crons = ["*/10 * * * *"]
 [[kv_namespaces]]
 binding = "NEWS"
 id = "32c4f5ae1d384eee85eff016f33bdf1e"
+
+# 야후 재팬은 유럽(EEA·영국)에서의 접속을 막는다. 받기는 도쿄 근처에서 돌게 한다(2026-12-18 사용자 결정).
+# 정해진 시각 실행(scheduled)은 배치가 적용되지 않아, 자기 자신을 서비스 바인딩으로 불러 fetch 쪽에서 받는다.
+[placement]
+region = "aws:ap-northeast-1"
+
+[[services]]
+binding = "SELF"
+service = "rescene-news"
