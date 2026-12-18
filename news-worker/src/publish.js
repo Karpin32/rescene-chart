@@ -30,7 +30,7 @@ export function toPublished(c, original, now) {
     date: c.date,
     link: original || c.link,
     original: !!original,
-    translated: !!c.translated,
+    translated: c.translated === "mixed" ? "mixed" : !!c.translated,
     published_at: now,
   };
 }

@@ -3,7 +3,7 @@
 //    구글 뉴스 RSS는 "개인 피드 리더에서 개인·비영리 용도"로만 쓸 수 있어 후보는 관리자 한 명만 본다.
 //  - /admin: 비밀번호로 들어가 후보를 보고 올리기·내리기·숨기기.
 //  - /news.json: 관리자가 올린 기사만 공개.
-import { FEEDS, TABS, feedUrl, feedsForSlot } from "./feeds.js";
+import { ACTIVE, FEEDS, TABS, feedUrl, feedsForSlot } from "./feeds.js";
 import { parseFeed, candidates, maxAge, merge } from "./rss.js";
 import { COOKIE, checkToken, makeToken, readCookie, samePassword, sessionCookie } from "./auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "./publish.js";
@@ -177,8 +177,8 @@ async function api(req, env, action) {
     return json({ ok: true });
   }
   if (action === "refresh") {
-    const feeds = FEEDS.filter((f) => f.tab === body.tab);
-    if (!feeds.length) return json({ error: "탭을 찾지 못했습니다" }, 400);
+    const feeds = ACTIVE.filter((f) => f.tab === body.tab);
+    if (!feeds.length) return json({ error: "이 탭은 지금 받는 곳이 없습니다 (구글 뉴스가 막혀 쉬는 중)" }, 400);
     return json({ ok: true, results: await runFeeds(env, feeds) });
   }
   return json({ error: "없는 기능" }, 404);

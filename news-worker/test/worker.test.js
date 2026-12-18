@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FEEDS, feedUrl, feedsForSlot, outletOf } from "../src/feeds.js";
-import { candidates, cleanTitle, decode, fresh, maxAge, merge, parseFeed } from "../src/rss.js";
+import { ACTIVE, FEEDS, feedUrl, feedsForSlot, outletOf } from "../src/feeds.js";
+import { candidates, cleanTitle, cleanYahoo, decode, fresh, maxAge, merge, parseFeed } from "../src/rss.js";
 import { checkToken, makeToken, readCookie, samePassword } from "../src/auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "../src/publish.js";
 
@@ -13,7 +13,9 @@ const XML = `<?xml version="1.0"?><rss><channel><title>t</title>
 <item><title>リセンヌ MV公開 - ORICON NEWS</title><link>https://news.google.com/rss/articles/DDD?oc=5</link><guid isPermaLink="false">DDD</guid><pubDate>bad date</pubDate><source url="https://www.oricon.co.jp">ORICON NEWS</source></item>
 </channel></rss>`;
 
-const JP = FEEDS.find((f) => f.id === "jp");
+// 구글 뉴스 검색 피드 처리 시험용(예전 일본 설정과 같은 모양). 실제 구글 피드는 차단돼 쉬고 있다.
+const JP = { id: "jp", kind: "google", tab: "jp", country: "일본", q: "RESCENE OR リセンヌ", hl: "ja", gl: "JP", ceid: "JP:ja",
+  outlets: [{ d: "kstyle.com", translated: true }, { d: "oricon.co.jp" }, { d: "mdpr.jp" }, { d: "wowkorea.jp" }] };
 
 test("RSS 항목을 읽고 글자 참조를 푼다", () => {
   const items = parseFeed(XML);
@@ -72,10 +74,11 @@ test("합치기: 새 후보만 바뀜으로 보고, 처음 본 시각은 지키�
   assert.equal(merge([], many, now).list.length, 100);
 });
 
-test("10분마다 2개씩 돌아 다섯 번에 9개를 다 받는다", () => {
+test("10분마다 2개씩 돌아 다섯 번 안에 쉬지 않는 피드를 다 받는다", () => {
   const seen = new Set();
   for (let s = 0; s < 5; s++) for (const f of feedsForSlot(s * 600000)) seen.add(f.id);
-  assert.equal(seen.size, FEEDS.length);
+  assert.equal(seen.size, ACTIVE.length);
+  assert.ok(ACTIVE.every((f) => !f.paused) && ACTIVE.length < FEEDS.length); // 막힌 구글 피드는 받지 않는다
 });
 
 test("RSS 주소", () => {
@@ -132,4 +135,39 @@ test("첫 업로드 기간: 국내 2주, 해외 한 달", () => {
   const old = [{ id: "a", date: "2026-12-01T00:00:00Z" }];
   assert.equal(merge(old, [], Date.parse("2026-12-20T00:00:00Z"), maxAge(JP, true)).list.length, 1);
   assert.equal(merge(old, [], Date.parse("2026-12-20T00:00:00Z"), maxAge(JP, false)).list.length, 0);
+});
+
+// 야후 재팬 매체별 RSS와 같은 모양의 견본(실제 기사 아님)
+const YAHOO = `<?xml version="1.0"?><rss version="2.0"><channel><title> Kstyle - Yahoo!ニュース</title>
+<item><title>RESCENE、新曲で1位(Kstyle)</title><link>https://news.yahoo.co.jp/articles/abc?source=rss</link><pubDate>Fri, 18 Dec 2026 05:36:18 GMT</pubDate></item>
+<item><title>別の話題(Kstyle)</title><link>https://news.yahoo.co.jp/articles/def?source=rss</link><pubDate>Fri, 18 Dec 2026 05:27:18 GMT</pubDate></item>
+</channel></rss>`;
+// 매체가 직접 내는 워드프레스 RSS 견본
+const WP = `<?xml version="1.0"?><rss version="2.0"><channel><title>Danmee</title>
+<item><title><![CDATA[RESCENEが年内最後のランキングも制す！]]></title><link>https://danmee.jp/knews/kpop/x/</link><guid isPermaLink="false">https://danmee.jp/?p=1</guid><pubDate>Mon, 14 Dec 2026 09:06:30 +0900</pubDate></item>
+</channel></rss>`;
+
+test("야후 RSS: 제목 끝 (매체명)을 떼고, 매체·번역 표시를 붙인다", () => {
+  const f = FEEDS.find((x) => x.id === "jp-kstyle");
+  assert.equal(feedUrl(f), "https://news.yahoo.co.jp/rss/media/kstylens/all.xml");
+  const c = candidates(f, parseFeed(YAHOO), "2026-12-18T06:00:00Z");
+  assert.equal(c.length, 1);
+  assert.equal(c[0].title, "RESCENE、新曲で1位");
+  assert.equal(c[0].outlet, "Kstyle");
+  assert.equal(c[0].domain, "kstyle.com");
+  assert.equal(c[0].translated, true);
+  assert.equal(c[0].id, "jp-kstyle:https://news.yahoo.co.jp/articles/abc?source=rss");
+  assert.equal(cleanYahoo("A(オリコン)", "オリコン"), "A");
+  assert.equal(cleanYahoo("A(メモ)", "オリコン"), "A(メモ)");
+});
+
+test("매체 RSS: 직접 쓴·번역 섞인 매체는 '번역 기사 포함'(mixed)", () => {
+  const f = FEEDS.find((x) => x.id === "jp-danmee");
+  const c = candidates(f, parseFeed(WP), "2026-12-16T00:00:00Z");
+  assert.equal(c.length, 1);
+  assert.equal(c[0].title, "RESCENEが年内最後のランキングも制す！");
+  assert.equal(c[0].translated, "mixed");
+  assert.equal(c[0].outlet, "Danmee");
+  assert.equal(c[0].date, "2026-12-14T00:06:30.000Z");
+  assert.equal(toPublished(c[0], null, "2026-12-18T06:00:00Z").translated, "mixed");
 });

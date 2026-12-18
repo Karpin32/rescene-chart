@@ -70,6 +70,7 @@ async function call(action, body) {
   return j;
 }
 async function load() { const j = await call("state"); if (j) { S = j; paint(); } }
+const trText = (v) => (v === "mixed" ? "번역 기사 포함" : "한국기사 번역");
 function badge(text, cls) { return el("span", "badge " + cls, text); }
 function meta(c) { return el("div", "meta", c.country + " · " + c.outlet + " · " + fmt(c.date)); }
 function paint() {
@@ -84,7 +85,7 @@ function paint() {
   for (const c of list) {
     const it = el("div", "item");
     const t = el("div", "t"); const a = el("a", null, c.title); a.href = c.link; a.target = "_blank"; a.rel = "noopener noreferrer"; t.append(a);
-    if (c.translated) t.append(badge("한국기사 번역", "b-tr"));
+    if (c.translated) t.append(badge(trText(c.translated), "b-tr"));
     if (c.published) t.append(badge("올림", "b-pub"));
     if (c.hidden) t.append(badge("숨김", "b-hid"));
     it.append(t, meta(c));
@@ -105,7 +106,7 @@ function paint() {
   for (const p of pubs) {
     const it = el("div", "item");
     const t = el("div", "t"); const a = el("a", null, p.title); a.href = p.link; a.target = "_blank"; a.rel = "noopener noreferrer"; t.append(a);
-    if (p.translated) t.append(badge("한국기사 번역", "b-tr"));
+    if (p.translated) t.append(badge(trText(p.translated), "b-tr"));
     t.append(badge(p.original ? "원문 링크" : "구글 링크", "b-tr"));
     it.append(t, meta(p));
     const row = el("div", "row"); const d = el("button", null, "내리기"); d.type = "button";

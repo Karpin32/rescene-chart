@@ -1,4 +1,4 @@
-// 구글 뉴스 RSS 읽기. 워커에는 DOMParser가 없어 문자열로 읽는다.
+// 뉴스 RSS 읽기(구글 뉴스·야후·매체 RSS). 워커에는 DOMParser가 없어 문자열로 읽는다.
 import { KEYWORD, outletOf } from "./feeds.js";
 
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -76,13 +76,19 @@ export function fresh(date, nowMs, limit = MAX_AGE_MS) {
   return Number.isFinite(t) && nowMs - t < limit;
 }
 
+// 야후 RSS 제목 끝의 "(매체명)"을 뗀다.
+export function cleanYahoo(title, name) {
+  const t = String(title).trim();
+  return name && t.endsWith(`(${name})`) ? t.slice(0, -(name.length + 2)).trim() : t;
+}
+
 // 고른 매체 + 제목에 그룹 이름이 있고 4일이 안 된 기사만 후보로 만든다.
 export function candidates(feed, items, now, limit = MAX_AGE_MS) {
   const out = [];
   for (const it of items) {
     const o = outletOf(feed, it.sourceUrl);
     if (!o) continue;
-    const title = cleanTitle(it.title, it.source);
+    const title = feed.kind === "rss" ? (feed.via === "yahoo" ? cleanYahoo(it.title, o.name) : it.title) : cleanTitle(it.title, it.source);
     if (!KEYWORD.test(title)) continue;
     const t = Date.parse(it.pubDate || "");
     if (!Number.isFinite(t) || !fresh(new Date(t).toISOString(), Date.parse(now), limit)) continue;
@@ -92,11 +98,11 @@ export function candidates(feed, items, now, limit = MAX_AGE_MS) {
       tab: feed.tab,
       country: feed.country,
       title,
-      outlet: it.source || o.d,
+      outlet: o.name || it.source || o.d,
       domain: o.d,
       link: it.link,
       date: new Date(t).toISOString(),
-      translated: !!o.translated,
+      translated: o.translated === "mixed" ? "mixed" : !!o.translated,
       seen_at: now,
     });
   }
