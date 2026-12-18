@@ -68,6 +68,12 @@ if git diff --cached --quiet; then
   fi
   echo "새 변경은 없지만 아직 올리지 못한 커밋을 올립니다."
 else
+  # 반영 기록(log/reflect.json): 이번 커밋에 어느 시각 데이터가 들어가는지 남긴다. 실패해도 커밋은 한다.
+  if (cd .. && python -m collector.reflect --data data); then
+    git add -A
+  else
+    echo "반영 기록을 남기지 못했습니다(커밋은 계속)."
+  fi
   NOW="$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M')"
   git commit -q -m "data: ${NOW} [skip ci]" || exit 1
 fi
