@@ -8,6 +8,7 @@ import { parseFeed, candidates, maxAge, merge } from "./rss.js";
 import { COOKIE, checkToken, makeToken, readCookie, samePassword, sessionCookie } from "./auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "./publish.js";
 import { ADMIN_JS, adminPage, loginPage } from "./admin.js";
+import { DATA_RAW, DC_URL, buildLog, mergeDc, parseDc, timingMonths } from "./logs.js";
 
 const UA = "Mozilla/5.0 (compatible; rescene-news/1.0)";
 const LOGIN_FAIL_MAX = 10; // IP당 한 시간 실패 상한
@@ -27,7 +28,10 @@ async function initialMode(env) {
 
 async function fetchFeed(env, feed, initial) {
   const r = await fetch(feedUrl(feed), { headers: { "User-Agent": UA, Accept: "application/rss+xml" } });
-  if (!r.ok) throw new Error(`${feed.id} HTTP ${r.status}`);
+  if (!r.ok) {
+    const body = (await r.text().catch(() => "")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    throw new Error(`${feed.id} HTTP ${r.status} ${body}`);
+  }
   const now = nowIso();
   const limit = maxAge(feed, initial);
   const found = candidates(feed, parseFeed(await r.text()), now, limit);
@@ -106,8 +110,43 @@ async function findCand(env, id) {
   return list.find((c) => c.id === id) || null;
 }
 
+// 디시 목록 1페이지를 한 번 받아 "[HH:MM]" 글 시각만 쌓는다(임시 비교용). 막히면 그대로 실패로 남기고 우회하지 않는다.
+async function fetchDc(env) {
+  const at = nowIso();
+  const doc = await getJson(env, "dc", { rows: [], last: null });
+  try {
+    const r = await fetch(DC_URL, { headers: { "User-Agent": UA, Accept: "text/html" } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const rows = parseDc(await r.text());
+    doc.rows = mergeDc(doc.rows, rows, Date.now());
+    doc.last = { at, found: rows.length };
+  } catch (e) {
+    doc.last = { at, error: String(e.message || e).slice(0, 200) };
+  }
+  await env.NEWS.put("dc", JSON.stringify(doc)); // 한 키에 묶어 KV 쓰기를 10분에 한 번으로
+}
+
+async function rawJson(path) {
+  try {
+    const r = await fetch(DATA_RAW + path, { headers: { "User-Agent": UA }, cf: { cacheTtl: 60 } });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+async function collectLog(env) {
+  const now = Date.now();
+  const months = timingMonths(now);
+  const [reflect, runs, dc, ...timing] = await Promise.all([
+    rawJson("log/reflect.json"), rawJson("run_events.json"), getJson(env, "dc", { rows: [], last: null }),
+    ...months.map((m) => rawJson(`timing/${m}.json`)),
+  ]);
+  const log = buildLog({ reflect, timing: timing.flatMap((t) => (Array.isArray(t) ? t : [])), dc: dc.rows, nowMs: now });
+  return { ...log, runs: Array.isArray(runs) ? runs.slice(-50).reverse() : [], dc_last: dc.last, generated_at: new Date(now).toISOString() };
+}
+
 async function api(req, env, action) {
   if (req.method === "GET" && action === "state") return json(await state(env));
+  if (req.method === "GET" && action === "log") return json(await collectLog(env));
   if (req.method !== "POST") return json({ error: "잘못된 요청" }, 405);
   if (!sameOrigin(req)) return json({ error: "다른 곳에서 온 요청" }, 403);
   let body;
@@ -168,6 +207,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runFeeds(env, feedsForSlot(event.scheduledTime)));
+    ctx.waitUntil(Promise.all([runFeeds(env, feedsForSlot(event.scheduledTime)), fetchDc(env)]));
   },
 };
