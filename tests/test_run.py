@@ -252,6 +252,138 @@ class RunTest(unittest.TestCase):
         self.assertEqual(cmds, ["echo x"])
 
 
+
+class CodeUpdateTest(unittest.TestCase):
+    """main에 새 코드가 오면 :10·:15·:20 구간 뒤, 새 코드 테스트가 통과했을 때만 다음 실행에 넘긴다."""
+    OLD, NEW = "a" * 40, "b" * 40
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        for k, v in (("GITHUB_SHA", self.OLD), ("GITHUB_REF_NAME", "main")):
+            old = os.environ.get(k)
+            os.environ[k] = v
+            self.addCleanup(lambda k=k, old=old: os.environ.pop(k, None) if old is None else os.environ.__setitem__(k, old))
+        self.cmds = []
+        self.remote = self.NEW
+        self.tests_rc = 0
+        self.lsremote_rc = 0
+
+    def runner(self, cmd, shell=False, **kw):
+        self.cmds.append(cmd)
+        R = lambda rc, out="": type("R", (), {"returncode": rc, "stdout": out, "stderr": ""})()  # noqa: E731
+        if isinstance(cmd, list) and cmd[:2] == ["git", "ls-remote"]:
+            return R(self.lsremote_rc, f"{self.remote}\trefs/heads/main\n")
+        if isinstance(cmd, list) and "unittest" in cmd:
+            return R(self.tests_rc)
+        return R(0)
+
+    def check(self, h, m, end_after=timedelta(hours=2), rejected=None):
+        slot = kst(h, m)
+        now = slot + timedelta(seconds=20)
+        return run.code_update(slot, now, now + end_after, self.runner, set() if rejected is None else rejected)
+
+    def ran_tests(self):
+        return any(isinstance(c, list) and "unittest" in c for c in self.cmds)
+
+    def test_hands_off_after_10_15_20_when_new_code_passes_tests(self):
+        for m in (10, 15, 20):
+            self.cmds.clear()
+            self.assertEqual(self.check(22, m), self.NEW, m)
+            self.assertTrue(self.ran_tests())
+
+    def test_never_checks_on_other_slots(self):
+        for m in (0, 5, 25, 30, 35, 40, 45, 50, 55):
+            self.assertIsNone(self.check(22, m), m)
+        self.assertEqual(self.cmds, [])  # 깃허브 확인조차 하지 않는다
+
+    def test_no_handoff_in_noon_daily_window(self):
+        self.assertIsNone(self.check(12, 10))
+        self.assertIsNone(self.check(13, 20))
+        self.assertEqual(self.cmds, [])
+
+    def test_no_handoff_when_same_code(self):
+        self.remote = self.OLD
+        self.assertIsNone(self.check(22, 10))
+        self.assertFalse(self.ran_tests())
+
+    def test_no_handoff_when_tests_fail_and_not_retested(self):
+        self.tests_rc = 1
+        rejected = set()
+        self.assertIsNone(self.check(22, 10, rejected=rejected))
+        self.assertIn(self.NEW, rejected)
+        self.cmds.clear()
+        self.assertIsNone(self.check(22, 15, rejected=rejected))
+        self.assertFalse(self.ran_tests())  # 실패한 코드는 다시 돌리지 않는다
+
+    def test_no_handoff_when_github_check_fails(self):
+        self.lsremote_rc = 128
+        self.assertIsNone(self.check(22, 10))
+        self.assertFalse(self.ran_tests())
+
+    def test_no_handoff_when_runner_raises(self):
+        def boom(cmd, **kw):
+            raise OSError("git 없음")
+        self.assertIsNone(run.code_update(kst(22, 10), kst(22, 10, 20), kst(23, 30), boom, set()))
+
+    def test_no_handoff_when_run_ends_within_30_minutes(self):
+        self.assertIsNone(self.check(22, 10, end_after=timedelta(minutes=29)))
+        self.assertEqual(self.cmds, [])
+
+    def test_only_on_main_in_actions(self):
+        os.environ["GITHUB_REF_NAME"] = "feat/x"
+        self.assertIsNone(self.check(22, 10))
+        os.environ.pop("GITHUB_SHA")
+        os.environ["GITHUB_REF_NAME"] = "main"
+        self.assertIsNone(self.check(22, 10))
+        self.assertEqual(self.cmds, [])
+
+    def test_tests_run_with_timeout_in_new_checkout(self):
+        seen = []
+
+        def runner(cmd, shell=False, **kw):
+            seen.append((cmd, kw))
+            return self.runner(cmd, **kw)
+        run.code_update(kst(22, 10), kst(22, 10, 20), kst(23, 30), runner, set())
+        unit = [kw for c, kw in seen if isinstance(c, list) and "unittest" in c]
+        self.assertEqual(len(unit), 1)
+        self.assertEqual(unit[0]["timeout"], run.UPDATE_TEST_TIMEOUT)
+        self.assertNotEqual(os.path.abspath(unit[0]["cwd"]), os.path.abspath(os.getcwd()))
+
+    def test_loop_hands_off_and_flags_update(self):
+        ft = FakeTime(kst(22, 3))
+        slots = []
+        orig, run.run_slot = run.run_slot, lambda slot, *a, **k: (slots.append(slot), {"done": [], "skipped": [], "failed": []})[1]
+        self.addCleanup(setattr, run, "run_slot", orig)
+        orig_build = run.build
+        self.addCleanup(setattr, run, "build", orig_build)
+        run.build = lambda *a, **k: (None, None, None, None)
+        flag = os.path.join(self.root, "restart-flag")
+        os.environ[run.RESTART_FLAG_ENV] = flag
+        self.addCleanup(os.environ.pop, run.RESTART_FLAG_ENV, None)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = run.main(["--loop", "--minutes", "300", "--data", self.root],
+                            clock=ft.clock, sleep=ft.sleep, runner=self.runner)
+        self.assertEqual(code, 0)
+        self.assertEqual(slots[-1], kst(22, 10))  # 22:10 구간 뒤 넘긴다
+        with open(flag, encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), "update")
+        events = Store(self.root).read_json("run_events.json", [])
+        self.assertEqual([e["event"] for e in events], ["start", "update"])
+        self.assertIn(self.NEW[:7], events[-1]["detail"])
+        self.assertEqual(run.recent_restarts(self.root, kst(22, 30)), 0)  # 멜론 다시 시작 횟수에 세지 않는다
+
+    def test_offline_loop_never_checks(self):
+        ft = FakeTime(kst(22, 3))
+        orig, run.run_slot = run.run_slot, lambda slot, *a, **k: {"done": [], "skipped": [], "failed": []}
+        self.addCleanup(setattr, run, "run_slot", orig)
+        with redirect_stdout(io.StringIO()):
+            run.main(["--loop", "--minutes", "20", "--offline", "--data", self.root],
+                     clock=ft.clock, sleep=ft.sleep, runner=self.runner)
+        self.assertEqual(self.cmds, [])
+
 class HangGuardTest(unittest.TestCase):
     """실측(2026-12-11 깃허브): 구간이 끝나지 않고 멈춤 → 저장 명령 시간 상한과 구간 감시."""
 

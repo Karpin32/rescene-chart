@@ -15,7 +15,7 @@ from .http import Client
 from .songs import load_songs
 from .status import Status
 from .store import Store
-from .timeutil import KST, floor_slot, fmt, now_kst
+from .timeutil import KST, floor_slot, fmt, in_noon_window, now_kst
 
 LOCK_NAME = ".lock"
 LOCK_MAX_AGE = timedelta(hours=2)
@@ -29,6 +29,13 @@ MELON_STUCK = timedelta(minutes=10)
 QUICK_RESTART_WINDOW = timedelta(minutes=60)  # 이 시간 안에
 QUICK_RESTART_MAX = 3  # 이만큼 새 서버로 다시 시작했으면 더 넘기지 않고 이 서버에서 계속 시도한다
 RESTART_FLAG_ENV = "RESTART_FLAG"  # 워크플로가 주는 파일 경로. 새 서버로 넘길 때 만들어 다음 실행을 바로 부르게 한다
+# main에 새 코드가 오면 330분을 기다리지 않고 다음 실행에 넘긴다(새 실행이 새 코드로 시작).
+# 바로 다음 구간이 일반 확인인 :10·:15·:20 구간 뒤에만 넘기고(예측 :30~ 와 정각 :00 앞은 피함),
+# 넘기기 전에 새 코드의 테스트를 이 서버에서 돌려 통과할 때만 넘긴다. 실패·확인 오류면 지금 코드로 계속 수집한다.
+UPDATE_SLOT_MINUTES = (10, 15, 20)
+UPDATE_MIN_LEFT = timedelta(minutes=30)  # 실행이 이보다 일찍 끝날 예정이면 넘기지 않는다(곧 원래대로 이어짐)
+UPDATE_TEST_TIMEOUT = 200  # 새 코드 테스트 최대 시간(초). 다음 구간(5분 뒤) 전에 끝나도록
+UPDATE_DIR = "next-code"
 DEFAULT_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
@@ -177,15 +184,61 @@ def recent_restarts(data, now) -> int:
     return n
 
 
-def mark_restart() -> None:
+def mark_restart(kind: str = "restart") -> None:
+    """워크플로가 다음 실행을 바로 부르게 표시 파일을 만든다. kind: restart(멜론 막힘) / update(새 코드)."""
     path = os.environ.get(RESTART_FLAG_ENV)
     if not path:
         return
     try:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write("restart\n")
+            f.write(kind + "\n")
     except OSError as e:
         print(f"다시 시작 표시 실패: {type(e).__name__}", flush=True)
+
+
+def code_update(slot, now, end, runner, rejected: set) -> "str | None":
+    """다음 실행에 넘길 새 main 커밋(전체 SHA). 넘기지 않으면 None. 어떤 오류도 밖으로 내지 않는다.
+
+    깃허브 실행(GITHUB_SHA)이고 main에서 돌 때, :10·:15·:20 구간 뒤(정오 일간 구간 제외), 실행이 30분 넘게 남았을 때만
+    원격 main을 확인한다. 새 커밋이면 따로 받아 테스트를 돌려 통과할 때만 돌려준다. 실패한 커밋은 rejected에 넣어 다시 돌리지 않는다."""
+    current = os.environ.get("GITHUB_SHA")
+    if not current or os.environ.get("GITHUB_REF_NAME") != "main":
+        return None
+    if slot.minute not in UPDATE_SLOT_MINUTES or in_noon_window(slot) or end - now <= UPDATE_MIN_LEFT:
+        return None
+    try:
+        res = runner(["git", "ls-remote", "origin", "refs/heads/main"], capture_output=True, encoding="utf-8", errors="replace", timeout=20)
+        if res.returncode != 0 or not res.stdout.strip():
+            return None
+        sha = res.stdout.split()[0]
+        if sha == current or sha in rejected:
+            return None
+        if new_code_ok(sha, runner):
+            return sha
+        rejected.add(sha)
+        print(f"[{fmt(slot)}] 새 코드 {sha[:7]} 테스트 실패: 지금 코드로 계속 수집합니다.", flush=True)
+    except Exception as e:
+        print(f"[{fmt(slot)}] 새 코드 확인 오류: {type(e).__name__}: {e}", flush=True)
+    return None
+
+
+def new_code_ok(sha: str, runner) -> bool:
+    """새 커밋을 임시 폴더에 받아 전체 테스트(오프라인)를 돌린다. 통과면 True. 임시 폴더는 지운다."""
+    base = os.environ.get("RUNNER_TEMP") or os.path.join(os.path.dirname(DEFAULT_DATA), ".tmp")
+    path = os.path.join(base, UPDATE_DIR)
+    run_git = lambda *a: runner(["git", *a], capture_output=True, encoding="utf-8", errors="replace", timeout=60)  # noqa: E731
+    run_git("worktree", "remove", "--force", path)
+    try:
+        if run_git("fetch", "-q", "--depth=1", "origin", sha).returncode != 0:
+            return False
+        if run_git("worktree", "add", "--detach", path, sha).returncode != 0:
+            return False
+        res = runner([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=path,
+                     capture_output=True, encoding="utf-8", errors="replace", timeout=UPDATE_TEST_TIMEOUT,
+                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        return res.returncode == 0
+    finally:
+        run_git("worktree", "remove", "--force", path)
 
 
 RUN_EVENTS = "run_events.json"
@@ -229,6 +282,7 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
     end = started + timedelta(minutes=minutes)
     record_event(data, clock, "start", f"{minutes}분 실행 시작")
     reason = "end"
+    rejected = set()  # 테스트에 실패한 새 코드(다시 돌리지 않음)
     held = False  # 다시 시작을 너무 자주 해서 이 서버에서 계속 시도 중인지(안내를 한 번만 찍는다)
     while True:
         now = clock()
@@ -264,6 +318,14 @@ def loop(minutes, data, offline, clock, sleep, lock=None, after=None, runner=sub
             record_event(data, clock, "restart", f"멜론이 {int(MELON_STUCK.total_seconds() // 60)}분 넘게 응답 없음. "
                          f"마지막 오류: {melon_error(data)}")
             mark_restart()
+            break
+        sha = None if offline else code_update(slot, clock(), end, runner, rejected)
+        if sha:
+            print(f"[{fmt(slot)}] main에 새 코드({sha[:7]})가 있고 테스트를 통과해 실행을 끝냅니다 "
+                  f"(다음 실행이 새 코드로 바로 시작).", flush=True)
+            reason = "update"
+            record_event(data, clock, "update", f"새 코드 {sha[:7]}로 바꾸려고 끝냄 (테스트 통과, 다음 실행이 바로 시작)")
+            mark_restart("update")
             break
     if reason == "end":
         record_event(data, clock, "end", "정해진 실행 시간이 끝남 (다음 실행이 이어서 시작)")
