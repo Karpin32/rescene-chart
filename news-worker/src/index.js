@@ -22,11 +22,12 @@ async function getJson(env, key, fallback) {
 async function fetchFeed(env, feed) {
   const r = await fetch(feedUrl(feed), { headers: { "User-Agent": UA, Accept: "application/rss+xml" } });
   if (!r.ok) throw new Error(`${feed.id} HTTP ${r.status}`);
-  const fresh = candidates(feed, parseFeed(await r.text()), nowIso());
+  const now = nowIso();
+  const found = candidates(feed, parseFeed(await r.text()), now);
   const key = `cand:${feed.id}`;
-  const { list, changed } = merge(await getJson(env, key, []), fresh);
+  const { list, changed } = merge(await getJson(env, key, []), found, Date.parse(now));
   if (changed) await env.NEWS.put(key, JSON.stringify(list));
-  return { feed: feed.id, found: fresh.length, changed };
+  return { feed: feed.id, found: found.length, changed };
 }
 
 async function runFeeds(env, feeds) {

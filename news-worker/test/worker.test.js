@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FEEDS, feedUrl, feedsForSlot, outletOf } from "../src/feeds.js";
-import { candidates, cleanTitle, decode, merge, parseFeed } from "../src/rss.js";
+import { candidates, cleanTitle, decode, fresh, merge, parseFeed } from "../src/rss.js";
 import { checkToken, makeToken, readCookie, samePassword } from "../src/auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "../src/publish.js";
 
@@ -24,15 +24,24 @@ test("RSS 항목을 읽고 글자 참조를 푼다", () => {
   assert.equal(decode("&#12354;&#x41;<![CDATA[x]]>"), "あAx");
 });
 
-test("고른 매체 + 제목에 그룹 이름이 있는 기사만 후보", () => {
+test("고른 매체 + 제목에 그룹 이름 + 4일 안 된 기사만 후보", () => {
   const c = candidates(JP, parseFeed(XML), "2026-12-18T00:00:00Z");
-  assert.deepEqual(c.map((x) => x.id), ["jp:AAA", "jp:DDD"]);
+  // DDD는 고른 매체지만 날짜를 몰라 뺀다
+  assert.deepEqual(c.map((x) => x.id), ["jp:AAA"]);
   assert.equal(c[0].title, "RESCENE、新曲で1位 & 記録");
   assert.equal(c[0].translated, true);
   assert.equal(c[0].domain, "kstyle.com");
   assert.equal(c[0].date, "2026-12-16T03:54:00.000Z");
-  assert.equal(c[1].translated, false);
-  assert.equal(c[1].date, null);
+  // 받는 시각이 4일 뒤면 빠진다
+  assert.deepEqual(candidates(JP, parseFeed(XML), "2026-12-20T03:53:59Z").map((x) => x.id), ["jp:AAA"]);
+  assert.deepEqual(candidates(JP, parseFeed(XML), "2026-12-20T03:54:00Z"), []);
+});
+
+test("4일 기준", () => {
+  const now = Date.parse("2026-12-18T00:00:00Z");
+  assert.equal(fresh("2026-12-14T00:00:01Z", now), true);
+  assert.equal(fresh("2026-12-14T00:00:00Z", now), false);
+  assert.equal(fresh(null, now), false);
 });
 
 test("하위 도메인은 같은 매체, 비슷한 이름은 다른 매체", () => {
@@ -48,15 +57,19 @@ test("제목 끝 매체명만 뗀다", () => {
   assert.equal(cleanTitle("A - B", "Kstyle"), "A - B");
 });
 
-test("합치기: 새 후보만 바뀜으로 보고, 처음 본 시각은 지킨다", () => {
+test("합치기: 새 후보만 바뀜으로 보고, 처음 본 시각은 지키고, 4일 지난 후보는 지운다", () => {
+  const now = Date.parse("2026-12-02T00:00:00Z");
   const a = { id: "x", title: "t", date: "2026-12-01T00:00:00Z", seen_at: "old" };
-  const r1 = merge([a], [{ ...a, seen_at: "new" }]);
+  const r1 = merge([a], [{ ...a, seen_at: "new" }], now);
   assert.equal(r1.changed, false);
-  const r2 = merge([a], [{ ...a, title: "t2", seen_at: "new" }]);
+  const r2 = merge([a], [{ ...a, title: "t2", seen_at: "new" }], now);
   assert.equal(r2.changed, true);
   assert.equal(r2.list[0].seen_at, "old");
-  const many = Array.from({ length: 70 }, (_, i) => ({ id: String(i), title: "t", date: `2026-12-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z` }));
-  assert.equal(merge([], many).list.length, 60);
+  const r3 = merge([a], [], Date.parse("2026-12-05T00:00:00Z"));
+  assert.equal(r3.changed, true);
+  assert.deepEqual(r3.list, []);
+  const many = Array.from({ length: 70 }, (_, i) => ({ id: String(i), title: "t", date: `2026-12-01T00:${String(i).padStart(2, "0")}:00Z` }));
+  assert.equal(merge([], many.slice(0, 60).concat(many.slice(60).map((m) => ({ ...m, date: "2026-12-01T01:00:00Z" }))), now).list.length, 60);
 });
 
 test("10분마다 2개씩 돌아 다섯 번에 9개를 다 받는다", () => {
