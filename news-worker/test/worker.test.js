@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ACTIVE, FEEDS, feedUrl, feedsForSlot, outletOf } from "../src/feeds.js";
 import { candidates, cleanTitle, cleanYahoo, decode, fresh, maxAge, merge, parseFeed } from "../src/rss.js";
 import { checkToken, makeToken, readCookie, samePassword } from "../src/auth.js";
-import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "../src/publish.js";
+import { addPublished, checkOriginal, removePublished, setTranslated, toPublished, toggleHidden } from "../src/publish.js";
 
 // 구글 뉴스 RSS와 같은 모양의 작은 견본(실제 기사 아님)
 const XML = `<?xml version="1.0"?><rss><channel><title>t</title>
@@ -169,5 +169,16 @@ test("매체 RSS: 직접 쓴·번역 섞인 매체는 '번역 기사 포함'(mix
   assert.equal(c[0].translated, "mixed");
   assert.equal(c[0].outlet, "Danmee");
   assert.equal(c[0].date, "2026-12-14T00:06:30.000Z");
-  assert.equal(toPublished(c[0], null, "2026-12-18T06:00:00Z").translated, "mixed");
+  // 사이트의 번역 표시는 관리자가 기사마다 체크한 값만 따른다
+  assert.equal(toPublished(c[0], null, "2026-12-18T06:00:00Z").translated, false);
+  assert.equal(toPublished(c[0], null, "2026-12-18T06:00:00Z", true).translated, true);
+  assert.equal(toPublished(c[0], null, "2026-12-18T06:00:00Z", "true").translated, false);
+});
+
+test("올린 뒤에도 번역 기사 표시를 켜고 끈다", () => {
+  const pub = { items: [{ id: "a", translated: false }, { id: "b", translated: true }] };
+  const on = setTranslated(pub, "a", true, "t");
+  assert.deepEqual(on.items.map((x) => x.translated), [true, true]);
+  assert.equal(on.updated_at, "t");
+  assert.deepEqual(setTranslated(on, "b", false, "t").items.map((x) => x.translated), [true, false]);
 });

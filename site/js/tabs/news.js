@@ -29,7 +29,7 @@ export function mount(root) {
   head.append(el("h2", null, "리센느 뉴스"));
   const bar = el("div", "os-bar");
   const list = el("div", "news-list");
-  const note = el("p", "os-note", "기사 본문은 각 언론사 사이트에서 볼 수 있습니다. 「한국기사 번역」은 한국 언론 기사를 그 나라 말로 옮겨 싣는 매체, 「번역 기사 포함」은 직접 쓴 기사와 번역 기사를 함께 싣는 매체입니다.");
+  const note = el("p", "os-note", "기사 본문은 각 언론사 사이트에서 볼 수 있습니다. 「번역 기사」는 한국 언론 기사를 그 나라 말로 옮겨 실은 기사입니다.");
   card.append(head, bar, list, note);
   root.append(el("h1", null, "리센느 뉴스"), card);
   ctx = { root, bar, list, tab: "kr", doc: null, failed: false };
@@ -91,7 +91,7 @@ function paint() {
     li.append(link(it.title, it.link, "news-title"));
     const meta = el("div", "news-meta");
     meta.append(el("span", "news-outlet", it.outlet || ""));
-    if (it.translated) meta.append(el("span", "news-tr", it.translated === "mixed" ? "번역 기사 포함" : "한국기사 번역"));
+    if (it.translated === true) meta.append(el("span", "news-tr", "번역 기사"));
     if (c.tab === "sea" && it.country) meta.append(el("span", "news-country", it.country));
     const d = newsDate(it.date);
     if (d) meta.append(el("span", "news-date", d));

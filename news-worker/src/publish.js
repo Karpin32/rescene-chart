@@ -20,7 +20,8 @@ export function checkOriginal(url, domain) {
   return { ok: true, url: u.toString() };
 }
 
-export function toPublished(c, original, now) {
+// translated: 관리자가 기사를 읽고 "번역 기사"에 체크했는지(2026-12-18 사용자 결정: 기사마다 관리자가 정한다).
+export function toPublished(c, original, now, translated = false) {
   return {
     id: c.id,
     tab: c.tab,
@@ -30,7 +31,7 @@ export function toPublished(c, original, now) {
     date: c.date,
     link: original || c.link,
     original: !!original,
-    translated: c.translated === "mixed" ? "mixed" : !!c.translated,
+    translated: translated === true,
     published_at: now,
   };
 }
@@ -40,6 +41,12 @@ export function addPublished(pub, item) {
   items.push(item);
   items.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   return { updated_at: item.published_at, items: items.slice(0, PUB_MAX) };
+}
+
+// 올린 뒤에도 번역 표시를 바꿀 수 있게
+export function setTranslated(pub, id, on, now) {
+  const items = (pub?.items || []).map((x) => (x.id === id ? { ...x, translated: !!on } : x));
+  return { updated_at: now, items };
 }
 
 export function removePublished(pub, id, now) {

@@ -70,7 +70,6 @@ async function call(action, body) {
   return j;
 }
 async function load() { const j = await call("state"); if (j) { S = j; paint(); } }
-const trText = (v) => (v === "mixed" ? "번역 기사 포함" : "한국기사 번역");
 function badge(text, cls) { return el("span", "badge " + cls, text); }
 function meta(c) { return el("div", "meta", c.country + " · " + c.outlet + " · " + fmt(c.date)); }
 function paint() {
@@ -85,16 +84,17 @@ function paint() {
   for (const c of list) {
     const it = el("div", "item");
     const t = el("div", "t"); const a = el("a", null, c.title); a.href = c.link; a.target = "_blank"; a.rel = "noopener noreferrer"; t.append(a);
-    if (c.translated) t.append(badge(trText(c.translated), "b-tr"));
+    if (c.translated) t.append(badge(c.translated === "mixed" ? "번역 섞인 매체" : "번역 매체", "b-tr"));
     if (c.published) t.append(badge("올림", "b-pub"));
     if (c.hidden) t.append(badge("숨김", "b-hid"));
     it.append(t, meta(c));
     const row = el("div", "row");
     if (!c.published) {
       const inp = el("input"); inp.type = "url"; inp.placeholder = "원문 주소 (선택, " + c.domain + ")";
+      const tr = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = c.translated === true; tr.append(cb, document.createTextNode("번역 기사"));
       const up = el("button", "pri", "올리기"); up.type = "button";
-      up.onclick = async () => { up.disabled = true; if (await call("publish", { id: c.id, original: inp.value })) await load(); up.disabled = false; };
-      row.append(inp, up);
+      up.onclick = async () => { up.disabled = true; if (await call("publish", { id: c.id, original: inp.value, translated: cb.checked })) await load(); up.disabled = false; };
+      row.append(inp, tr, up);
     }
     const h = el("button", null, c.hidden ? "숨김 풀기" : "숨기기"); h.type = "button";
     h.onclick = async () => { if (await call(c.hidden ? "unhide" : "hide", { id: c.id })) await load(); };
@@ -106,10 +106,14 @@ function paint() {
   for (const p of pubs) {
     const it = el("div", "item");
     const t = el("div", "t"); const a = el("a", null, p.title); a.href = p.link; a.target = "_blank"; a.rel = "noopener noreferrer"; t.append(a);
-    if (p.translated) t.append(badge(trText(p.translated), "b-tr"));
+    if (p.translated) t.append(badge("번역 기사", "b-tr"));
     t.append(badge(p.original ? "원문 링크" : "구글 링크", "b-tr"));
     it.append(t, meta(p));
-    const row = el("div", "row"); const d = el("button", null, "내리기"); d.type = "button";
+    const row = el("div", "row");
+    const tr = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = p.translated === true; tr.append(cb, document.createTextNode("번역 기사"));
+    cb.onchange = async () => { if (await call("translated", { id: p.id, translated: cb.checked })) await load(); else cb.checked = !cb.checked; };
+    row.append(tr);
+    const d = el("button", null, "내리기"); d.type = "button";
     d.onclick = async () => { if (confirm("이 기사를 사이트에서 내릴까요?") && await call("unpublish", { id: p.id })) await load(); };
     row.append(d); it.append(row); pb.append(it);
   }

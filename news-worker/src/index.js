@@ -6,7 +6,7 @@
 import { ACTIVE, FEEDS, TABS, feedUrl, feedsForSlot } from "./feeds.js";
 import { parseFeed, candidates, maxAge, merge } from "./rss.js";
 import { COOKIE, checkToken, makeToken, readCookie, samePassword, sessionCookie } from "./auth.js";
-import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "./publish.js";
+import { addPublished, checkOriginal, removePublished, setTranslated, toPublished, toggleHidden } from "./publish.js";
 import { ADMIN_JS, adminPage, loginPage } from "./admin.js";
 import { DATA_RAW, buildLog, cleanDcRows, mergeDc, timingMonths } from "./logs.js";
 
@@ -177,8 +177,14 @@ async function api(req, env, action) {
     if (!c) return json({ error: "후보를 찾지 못했습니다" }, 404);
     const chk = checkOriginal(body.original, c.domain);
     if (!chk.ok) return json({ error: chk.error }, 400);
-    const pub = addPublished(await getJson(env, "pub", { items: [] }), toPublished(c, chk.url, now));
+    const pub = addPublished(await getJson(env, "pub", { items: [] }), toPublished(c, chk.url, now, body.translated === true));
     await env.NEWS.put("pub", JSON.stringify(pub));
+    return json({ ok: true });
+  }
+  if (action === "translated") {
+    const pub = await getJson(env, "pub", { items: [] });
+    if (!pub.items.some((x) => x.id === String(body.id))) return json({ error: "올린 기사를 찾지 못했습니다" }, 404);
+    await env.NEWS.put("pub", JSON.stringify(setTranslated(pub, String(body.id), body.translated === true, now)));
     return json({ ok: true });
   }
   if (action === "unpublish") {
