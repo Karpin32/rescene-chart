@@ -62,15 +62,22 @@ export function cleanTitle(title, source) {
 }
 
 // 받는 시각 기준 4일 이상 지난 기사(또는 날짜를 모르는 기사)는 후보에서 뺀다 (2026-12-18 결정).
-export const MAX_AGE_MS = 4 * 86400000;
+// 첫 업로드 기간(관리자 화면에서 끔)에는 국내 2주, 해외 한 달까지 받는다.
+const DAY = 86400000;
+export const MAX_AGE_MS = 4 * DAY;
 
-export function fresh(date, nowMs) {
+export function maxAge(feed, initial) {
+  if (!initial) return MAX_AGE_MS;
+  return feed.tab === "kr" ? 14 * DAY : 30 * DAY;
+}
+
+export function fresh(date, nowMs, limit = MAX_AGE_MS) {
   const t = Date.parse(date || "");
-  return Number.isFinite(t) && nowMs - t < MAX_AGE_MS;
+  return Number.isFinite(t) && nowMs - t < limit;
 }
 
 // 고른 매체 + 제목에 그룹 이름이 있고 4일이 안 된 기사만 후보로 만든다.
-export function candidates(feed, items, now) {
+export function candidates(feed, items, now, limit = MAX_AGE_MS) {
   const out = [];
   for (const it of items) {
     const o = outletOf(feed, it.sourceUrl);
@@ -78,7 +85,7 @@ export function candidates(feed, items, now) {
     const title = cleanTitle(it.title, it.source);
     if (!KEYWORD.test(title)) continue;
     const t = Date.parse(it.pubDate || "");
-    if (!Number.isFinite(t) || !fresh(new Date(t).toISOString(), Date.parse(now))) continue;
+    if (!Number.isFinite(t) || !fresh(new Date(t).toISOString(), Date.parse(now), limit)) continue;
     out.push({
       id: `${feed.id}:${it.guid}`,
       feed: feed.id,
@@ -97,9 +104,9 @@ export function candidates(feed, items, now) {
 }
 
 // 새 후보를 기존 목록에 합친다. 같은 id는 처음 본 시각을 지킨다. 4일 지난 후보는 지운다. 날짜 최신순, 최대 keep개.
-export function merge(old, incoming, nowMs, keep = 60) {
+export function merge(old, incoming, nowMs, limit = MAX_AGE_MS, keep = 100) {
   const map = new Map();
-  for (const c of old || []) if (fresh(c.date, nowMs)) map.set(c.id, c);
+  for (const c of old || []) if (fresh(c.date, nowMs, limit)) map.set(c.id, c);
   let changed = false;
   for (const c of incoming) {
     const prev = map.get(c.id);

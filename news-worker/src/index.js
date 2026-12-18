@@ -4,7 +4,7 @@
 //  - /admin: 비밀번호로 들어가 후보를 보고 올리기·내리기·숨기기.
 //  - /news.json: 관리자가 올린 기사만 공개.
 import { FEEDS, TABS, feedUrl, feedsForSlot } from "./feeds.js";
-import { parseFeed, candidates, merge } from "./rss.js";
+import { parseFeed, candidates, maxAge, merge } from "./rss.js";
 import { COOKIE, checkToken, makeToken, readCookie, samePassword, sessionCookie } from "./auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "./publish.js";
 import { ADMIN_JS, adminPage, loginPage } from "./admin.js";
@@ -19,21 +19,29 @@ async function getJson(env, key, fallback) {
   return v ?? fallback;
 }
 
-async function fetchFeed(env, feed) {
+// 첫 업로드 기간인지 (KV "mode"). 처음에는 켜져 있고, 관리자가 끈다.
+async function initialMode(env) {
+  const m = await getJson(env, "mode", null);
+  return m ? !!m.initial : true;
+}
+
+async function fetchFeed(env, feed, initial) {
   const r = await fetch(feedUrl(feed), { headers: { "User-Agent": UA, Accept: "application/rss+xml" } });
   if (!r.ok) throw new Error(`${feed.id} HTTP ${r.status}`);
   const now = nowIso();
-  const found = candidates(feed, parseFeed(await r.text()), now);
+  const limit = maxAge(feed, initial);
+  const found = candidates(feed, parseFeed(await r.text()), now, limit);
   const key = `cand:${feed.id}`;
-  const { list, changed } = merge(await getJson(env, key, []), found, Date.parse(now));
+  const { list, changed } = merge(await getJson(env, key, []), found, Date.parse(now), limit);
   if (changed) await env.NEWS.put(key, JSON.stringify(list));
   return { feed: feed.id, found: found.length, changed };
 }
 
 async function runFeeds(env, feeds) {
   const out = [];
+  const initial = await initialMode(env);
   for (const f of feeds) {
-    try { out.push(await fetchFeed(env, f)); } catch (e) { out.push({ feed: f.id, error: String(e.message || e) }); }
+    try { out.push(await fetchFeed(env, f, initial)); } catch (e) { out.push({ feed: f.id, error: String(e.message || e) }); }
   }
   await env.NEWS.put("last_fetch", JSON.stringify({ at: nowIso(), results: out }));
   return out;
@@ -88,7 +96,7 @@ async function state(env) {
   const hid = new Set(hidden);
   const cands = lists.flat().map((c) => ({ ...c, published: published.has(c.id), hidden: hid.has(c.id) }));
   cands.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  return { tabs: TABS, feeds: FEEDS.map((f) => ({ id: f.id, tab: f.tab, country: f.country })), candidates: cands, published: pub.items, last_fetch: last };
+  return { initial: await initialMode(env), tabs: TABS, feeds: FEEDS.map((f) => ({ id: f.id, tab: f.tab, country: f.country })), candidates: cands, published: pub.items, last_fetch: last };
 }
 
 async function findCand(env, id) {
@@ -120,6 +128,10 @@ async function api(req, env, action) {
   }
   if (action === "hide" || action === "unhide") {
     await env.NEWS.put("hidden", JSON.stringify(toggleHidden(await getJson(env, "hidden", []), String(body.id), action === "hide")));
+    return json({ ok: true });
+  }
+  if (action === "mode") {
+    await env.NEWS.put("mode", JSON.stringify({ initial: !!body.initial, at: now }));
     return json({ ok: true });
   }
   if (action === "refresh") {

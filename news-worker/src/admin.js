@@ -32,6 +32,7 @@ export function adminPage() {
 <title>뉴스 관리</title><style>${STYLE}</style></head><body><main>
 <div class="row" style="justify-content:space-between"><h1>리센느 뉴스 관리</h1><form method="post" action="/admin/logout"><button type="submit">나가기</button></form></div>
 <p class="muted" id="last"></p>
+<div class="card" id="modeBox"><label><input type="checkbox" id="initial"> 첫 업로드 기간 (국내 2주·해외 한 달 전 기사까지 후보로 받기)</label><p class="muted" style="margin:4px 0 0">끄면 받는 시각 기준 4일 안 된 기사만 후보로 남습니다. 첫 업로드를 마치면 끄세요.</p></div>
 <div class="bar" id="tabs"></div>
 <div class="bar"><button type="button" id="refresh">이 탭 지금 새로 받기</button><label><input type="checkbox" id="showHidden"> 숨긴 후보도 보기</label></div>
 <p class="msg" id="msg"></p>
@@ -62,6 +63,7 @@ function paint() {
   const tb = $("tabs"); tb.replaceChildren();
   for (const t of S.tabs) { const n = S.candidates.filter((c) => c.tab === t.key && !c.hidden && !c.published).length; const b = el("button", t.key === tab ? "on" : "", t.name + (n ? " (" + n + ")" : "")); b.type = "button"; b.onclick = () => { tab = t.key; paint(); }; tb.append(b); }
   const lf = S.last_fetch; $("last").textContent = lf ? "마지막 자동 받기: " + fmt(lf.at) + " (" + lf.results.map((r) => r.feed + (r.error ? " 실패" : " " + r.found + "건")).join(", ") + ")" : "아직 받은 적 없음";
+  $("initial").checked = !!S.initial;
   const showHidden = $("showHidden").checked;
   const box = $("cands"); box.replaceChildren();
   const list = S.candidates.filter((c) => c.tab === tab && (showHidden || !c.hidden));
@@ -99,6 +101,7 @@ function paint() {
   }
 }
 $("showHidden").onchange = () => S && paint();
+$("initial").onchange = async (e) => { const on = e.target.checked; if (!on && !confirm("첫 업로드 기간을 끌까요? 4일 지난 후보는 다음 받기 때 지워집니다.")) { e.target.checked = true; return; } if (await call("mode", { initial: on })) await load(); };
 $("refresh").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "받는 중…"; if (await call("refresh", { tab })) await load(); e.target.disabled = false; e.target.textContent = "이 탭 지금 새로 받기"; };
 load();
 `;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FEEDS, feedUrl, feedsForSlot, outletOf } from "../src/feeds.js";
-import { candidates, cleanTitle, decode, fresh, merge, parseFeed } from "../src/rss.js";
+import { candidates, cleanTitle, decode, fresh, maxAge, merge, parseFeed } from "../src/rss.js";
 import { checkToken, makeToken, readCookie, samePassword } from "../src/auth.js";
 import { addPublished, checkOriginal, removePublished, toPublished, toggleHidden } from "../src/publish.js";
 
@@ -68,8 +68,8 @@ test("합치기: 새 후보만 바뀜으로 보고, 처음 본 시각은 지키�
   const r3 = merge([a], [], Date.parse("2026-12-05T00:00:00Z"));
   assert.equal(r3.changed, true);
   assert.deepEqual(r3.list, []);
-  const many = Array.from({ length: 70 }, (_, i) => ({ id: String(i), title: "t", date: `2026-12-01T00:${String(i).padStart(2, "0")}:00Z` }));
-  assert.equal(merge([], many.slice(0, 60).concat(many.slice(60).map((m) => ({ ...m, date: "2026-12-01T01:00:00Z" }))), now).list.length, 60);
+  const many = Array.from({ length: 110 }, (_, i) => ({ id: String(i), title: "t", date: new Date(Date.parse("2026-12-01T00:00:00Z") + i * 60000).toISOString() }));
+  assert.equal(merge([], many, now).list.length, 100);
 });
 
 test("10분마다 2개씩 돌아 다섯 번에 9개를 다 받는다", () => {
@@ -117,4 +117,19 @@ test("올리기·내리기·숨기기", () => {
   assert.equal(removePublished(p2, "jp:A", "now3").items.length, 0);
   assert.deepEqual(toggleHidden(["a"], "b", true), ["a", "b"]);
   assert.deepEqual(toggleHidden(["a", "b"], "a", false), ["b"]);
+});
+
+test("첫 업로드 기간: 국내 2주, 해외 한 달", () => {
+  const KR = FEEDS.find((f) => f.id === "kr");
+  const DAY = 86400000;
+  assert.equal(maxAge(KR, false), 4 * DAY);
+  assert.equal(maxAge(KR, true), 14 * DAY);
+  assert.equal(maxAge(JP, true), 30 * DAY);
+  // 12-16 기사를 01-10에 받으면: 평소엔 빠지고, 한 달 기간엔 남는다
+  assert.deepEqual(candidates(JP, parseFeed(XML), "2027-01-10T00:00:00Z", maxAge(JP, false)), []);
+  assert.deepEqual(candidates(JP, parseFeed(XML), "2027-01-10T00:00:00Z", maxAge(JP, true)).map((x) => x.id), ["jp:AAA"]);
+  // 기간을 끄면 저장된 옛 후보도 지워진다
+  const old = [{ id: "a", date: "2026-12-01T00:00:00Z" }];
+  assert.equal(merge(old, [], Date.parse("2026-12-20T00:00:00Z"), maxAge(JP, true)).list.length, 1);
+  assert.equal(merge(old, [], Date.parse("2026-12-20T00:00:00Z"), maxAge(JP, false)).list.length, 0);
 });
