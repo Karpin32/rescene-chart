@@ -225,3 +225,15 @@
 /* 예측: 아직 비어 있는 자리. 곡이 들어와도 줄 높이가 바뀌지 않게 앨범 그림 높이만큼 잡아 둔다 */
 .predict-card tr.row-empty td { height: 49px; }
 .predict-card tr.row-empty .c-pos { color: var(--text-dim); opacity: 0.6; }
+
+/* 리센느 뉴스 */
+.news-items { list-style: none; margin: 0; padding: 0; }
+.news-item { padding: 12px 0; border-top: 1px solid var(--line); }
+.news-item:first-child { border-top: 0; }
+.news-title { display: block; font-weight: 700; color: var(--text); text-decoration: none; line-height: 1.45; }
+.news-title:hover { text-decoration: underline; }
+.news-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 4px; font-size: 13px; color: var(--text-dim); }
+.news-outlet { font-weight: 600; }
+.news-tr, .news-country { font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+.news-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.news-btns .chip { text-decoration: none; }

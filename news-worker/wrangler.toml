@@ -1,0 +1,14 @@
+# 리센느 뉴스 워커 (클라우드플레어 무료 요금제)
+# 비밀값 ADMIN_PASSWORD, SESSION_KEY는 `wrangler secret put`으로만 넣는다(이 파일·저장소에 두지 않는다).
+name = "rescene-news"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 10분마다 RSS 2개씩 돌아가며 받는다(9개를 50분에 한 바퀴).
+[triggers]
+crons = ["*/10 * * * *"]
+
+[[kv_namespaces]]
+binding = "NEWS"
+id = "32c4f5ae1d384eee85eff016f33bdf1e"

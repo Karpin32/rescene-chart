@@ -12,6 +12,7 @@ const ROUTES = {
   "/predict": { key: "predict", title: "예측(30분·40분·50분)" },
   "/users": { key: "users", title: "이용자" },
   "/overseas": { key: "overseas", title: "해외차트" },
+  "/news": { key: "news", title: "리센느 뉴스" },
 };
 
 const isLocal = DATA_BASE.startsWith("/");

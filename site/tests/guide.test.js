@@ -43,7 +43,7 @@ test("결과는 최대 3개이고 점수 높은 순이다", () => {
 });
 
 test("모든 항목에 제목·설명이 있고 메뉴 주소는 앱 경로와 맞는다", () => {
-  const routes = ["#/", "#/rescene", "#/melon", "#/predict", "#/users", "#/overseas"];
+  const routes = ["#/", "#/rescene", "#/melon", "#/predict", "#/users", "#/overseas", "#/news"];
   for (const g of GUIDE) {
     assert.ok(g.title && g.desc && g.strong.length, g.id);
     if (g.route) assert.ok(routes.includes(g.route), g.route);
