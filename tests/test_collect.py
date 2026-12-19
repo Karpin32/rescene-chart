@@ -729,6 +729,24 @@ class CollectTest(unittest.TestCase):
         self.assertIn("predict:early_push", res["failed"])
         self.assertEqual(len(self.read("predict/2026-12-11/18-30.json")["rows"]), 35)
 
+    def test_predict_publishes_rescene_then_actual_top30(self):
+        self.predict_setup(45)
+        snap = self.store.latest_snapshot("melon_top100")
+        song = next(s for s in self.songs if s["key"] == "with")
+        snap["entries"][39].update(song_id=song["melon_ids"][0], title=song["title"], artist="RESCENE")
+        self.store.write_json("charts/melon_top100/2026-12-11/18.json", snap)
+        slot = datetime(2026, 12, 11, 18, 30, tzinfo=KST)
+        self.clock.t = slot
+        published = []
+
+        def early():
+            doc = self.read("predict/2026-12-11/18-30.json")
+            published.append((doc["stage"], {row["rank"] for row in doc["rows"]}))
+
+        run_slot(slot, self.client, self.store, self.status, self.alerts, self.songs, checkpoint=early)
+        self.assertEqual(published, [(1, {40}), (2, set(range(1, 31)) | {40})])
+        self.assertEqual(self.read("predict/2026-12-11/18-30.json")["stage"], 3)
+
     # ---- 차단 뒤 축소 모드 ----
     def _block_on_report(self, n):
         """리포트 n번째 요청부터 403."""

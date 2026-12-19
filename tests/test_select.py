@@ -123,8 +123,9 @@ class SelectTest(unittest.TestCase):
                 "mvp", "hello-xo", "love-echo", "bloom"]
         ents = filler(1, 3) + [rescene(10 + i, k) for i, k in enumerate(keys)]
         rows = select_predict_targets(SONGS, {"melon_top100": snap("melon_top100", ents)}, limit=100)
-        cut = [r for r in rows if r["reason"] == "top100" and r["key"] == "bloom"]
-        self.assertEqual(len(cut), 1)  # 상한 10곡에서 잘린 리센느 곡도 순위표에 있으면 붙고 key를 가진다
+        priority = [r for r in rows if r["reason"] == "rescene"]
+        self.assertEqual(len(priority), 11)
+        self.assertIn("bloom", {r["key"] for r in rows[:11]})
 
     def test_predict_targets_without_top100(self):
         snaps = {"melon_top100": None,

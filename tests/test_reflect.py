@@ -55,6 +55,16 @@ class ReflectTest(unittest.TestCase):
         self.assertEqual(x["full"], "T2")
         self.assertFalse(x["complete"])
 
+    def test_actual_publication_stages(self):
+        path = "predict/2026-12-18/13-30.json"
+        doc = {}
+        for stage, count in [(1, 4), (2, 32), (3, 40)]:
+            item = dict(pred([str(i) for i in range(count)], complete=False, targets=100), stage=stage)
+            doc = reflect.update(doc, [path], f"T{stage}", lambda _: item)
+        x = doc["hours"]["2026-12-18 13"]["predict"]["30"]
+        self.assertEqual((x["rescene"], x["at30"], x["full"]), ("T1", "T2", "T3"))
+        self.assertFalse(x["complete"])
+
     def test_bad_file_and_other_paths(self):
         doc = reflect.update(None, ["predict/2026-12-18/13-50.json", "live/x.json", "predict/2026-12-18/13-35.json"],
                              "T1", lambda _: None)

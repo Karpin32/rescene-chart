@@ -72,8 +72,6 @@ PREDICT_REDUCED_MINUTES = 120  # 차단 뒤 쉬는 시간 60분 + 60분
 PREDICT_BUDGET_SECONDS = 200  # 구간 시작부터 이 시간이 지나면 남은 곡은 건너뛴다
 PREDICT_RESERVE = 20           # 멜론 남은 한도가 이 값 미만이면 멈춘다
 PREDICT_SAVE_EVERY = 20        # 행이 이만큼 늘 때마다 중간 저장
-# 이만큼 받을 때마다 구간 끝을 기다리지 않고 먼저 올린다(checkpoint). 앞 10곡은 리센느·1~3위 곡이다.
-PREDICT_PUSH_AT = (10, 30)
 # 멜론은 갱신 직후 몇 초 동안 일부 곡 리포트를 "예측" 칸 없는 이전 모양으로 준다(2026-12-12 01:40 확인).
 # 예측이 빈 곡은 한 번 더 받는다. 한 배치에 최대 이만큼.
 PREDICT_RETRY_MAX = 10
@@ -534,15 +532,21 @@ class _Run:
         prows, state = [], {"recent": None, "failed": 0}
         start = self.client.requests_this_hour("melon")
 
-        def save(complete: bool) -> None:
+        def save(complete: bool, stage: int) -> None:
             self.store.save_predict(self.slot, {
                 "slot": fmt(self.slot), "recent_time": state["recent"], "mode": mode,
-                "complete": complete, "requested": max(0, self.client.requests_this_hour("melon") - start),
+                "complete": complete, "stage": stage, "requested": max(0, self.client.requests_this_hour("melon") - start),
                 "targets": len(targets), "failed": state["failed"], "top100_time": top100_time,
                 "rows": list(prows)})
 
-        complete, saved, push_i, tried = True, 0, 0, set()
+        complete, saved, push_i, tried, stage = True, 0, 0, set(), 0
         by_id = {str(t["song_id"]): t for t in targets}
+        # 리센느 우선 대상과 실제 TOP30의 마지막 요청 위치에서 각각 공개한다.
+        priority_end = max((i + 1 for i, t in enumerate(targets)
+                            if t["reason"] in ("rescene", "both")), default=10)
+        top30_end = max((i + 1 for i, t in enumerate(targets)
+                         if top100.get(str(t["song_id"]), {}).get("rank", 101) <= 30), default=0)
+        push_at = sorted({n for n in (priority_end, top30_end) if 0 < n < len(targets)})
         for i, t in enumerate(targets):
             if self._predict_stop():
                 complete = False
@@ -559,19 +563,20 @@ class _Run:
                     complete = False  # 한도 도달·차단으로 요청하지 못함
                     break
                 state["failed"] += 1
-            if self.checkpoint and push_i < len(PREDICT_PUSH_AT) and len(prows) >= PREDICT_PUSH_AT[push_i]:
+            if self.checkpoint and push_i < len(push_at) and i + 1 >= push_at[push_i]:
                 push_i += 1
-                if push_i == len(PREDICT_PUSH_AT):  # 첫 곡들은 갱신 직후라 바로 다시 받아도 같을 수 있어, 마지막 먼저 올리기 때만
+                stage = 2 if 0 < top30_end <= i + 1 else 1
+                if push_i == len(push_at):  # 첫 곡들은 갱신 직후라 바로 다시 받아도 같을 수 있어, 마지막 먼저 올리기 때만
                     self._retry_missing(by_id, top100, rows, prows, tried)
                 saved = len(prows)
-                save(False)
+                save(False, stage)
                 self._push_early()
             elif len(prows) - saved >= PREDICT_SAVE_EVERY:
                 saved = len(prows)
-                save(False)
+                save(False, stage)
         if complete:
             self._retry_missing(by_id, top100, rows, prows, tried)
-        save(complete)
+        save(complete, 3)
 
     def _retry_missing(self, by_id: dict, top100: dict, rows: list, prows: list, tried: set) -> None:
         """예측이 빈 줄만 한 번 더 받아 바꾼다. 곡마다 한 번, 배치 전체에서 PREDICT_RETRY_MAX번까지."""

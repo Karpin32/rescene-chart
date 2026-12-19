@@ -35,12 +35,12 @@ def _predict(h, m, at, pred):
         return
     rows = [r for r in (pred.get("rows") or []) if isinstance(r, dict)]
     ids = {str(r.get("song_id")) for r in rows}
-    p["seen"].append({"t": at, "n": len(ids), "w": sorted(ids & set(WATCH))})
+    p["seen"].append({"t": at, "n": len(ids), "w": sorted(ids & set(WATCH)), "stage": pred.get("stage")})
     if p.get("early") is None:
         p["early"] = at
         p["early_rows"] = len(rows)
     complete = pred.get("complete")
-    if complete is not None and (complete or len(rows) >= (pred.get("targets") or 0)):
+    if complete is not None and (pred.get("stage") == 3 or complete or len(rows) >= (pred.get("targets") or 0)):
         by = {str(r.get("song_id")): r for r in rows}
         p["full"] = at
         p["full_rows"] = len(rows)
@@ -48,8 +48,12 @@ def _predict(h, m, at, pred):
         p["songs"] = {name: (by[sid].get("prediction") if sid in by else "없음") for sid, name in WATCH.items()}
         p["songs_rank"] = {name: (by[sid].get("rank") if sid in by else None) for sid, name in WATCH.items()}
         want = set(WATCH) & set(by)
-        p["rescene"] = next((s["t"] for s in p["seen"] if want and want <= set(s["w"])), None)
-        p["at30"] = next((s["t"] for s in p["seen"] if s["n"] >= 30), None)
+        if pred.get("stage") is not None:
+            p["rescene"] = next((s["t"] for s in p["seen"] if s.get("stage") in (1, 2) or (complete and s.get("stage") == 3)), None)
+            p["at30"] = next((s["t"] for s in p["seen"] if s.get("stage") == 2 or (complete and s.get("stage") == 3)), None)
+        else:
+            p["rescene"] = next((s["t"] for s in p["seen"] if want and want <= set(s["w"])), None)
+            p["at30"] = next((s["t"] for s in p["seen"] if s["n"] >= 30), None)
         p.pop("seen", None)
 
 

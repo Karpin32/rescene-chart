@@ -141,7 +141,7 @@ def build_predict(slot: datetime, store, songs):
             slots[str(m)] = None
             preds[m] = {}
             continue
-        slots[str(m)] = {"time": d.get("slot"), "mode": d.get("mode"), "complete": d.get("complete"),
+        slots[str(m)] = {"time": d.get("slot"), "mode": d.get("mode"), "complete": d.get("complete"), "stage": d.get("stage"),
                          "requested": d.get("requested"), "targets": d.get("targets"),
                          "failed": d.get("failed")}
         preds[m] = {str(r["song_id"]): r.get("prediction") for r in d.get("rows", [])}

@@ -72,7 +72,7 @@ def select_predict_targets(songs, snaps, limit, slot=None):
     붙는 곡은 rank <= limit 인 곡이고 reason은 "top100"이다. 리센느·TOP3는 limit와 상관없이 늘 들어간다.
     slot을 주면 오래된 순위표(top100_usable 아님)에서는 덧붙이지 않는다.
     """
-    rows = select_report_targets(songs, snaps)
+    rows = select_report_targets(songs, snaps, cap=len(songs))
     top100 = snaps.get("melon_top100")
     if not top100 or (slot is not None and not top100_usable(top100, slot)):
         return rows
