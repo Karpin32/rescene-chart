@@ -45,16 +45,29 @@ class Status:
         data = self._all()
         rec = {**_EMPTY, **(data.get(site) if isinstance(data.get(site), dict) else {})}
         fn(rec)
+        if data.get(site) == rec:
+            return
         data[site] = rec
         self.store.write_json("status.json", data)
 
     def ok(self, site: str) -> None:
-        now = fmt(self.clock())
+        self.ok_many(site)
 
-        def f(r):
-            r.update(last_success=now, failing_since=None, consecutive_failures=0,
-                     blocked_until=None, last_error=None)
-        self._update(site, f)
+    def ok_many(self, *sites: str) -> None:
+        """한 응답에 해당하는 상태를 함께 기록하고 동일한 값이면 저장하지 않는다."""
+        now = fmt(self.clock())
+        data = self._all()
+        changed = False
+        for site in sites:
+            old = data.get(site)
+            rec = {**_EMPTY, **(old if isinstance(old, dict) else {})}
+            rec.update(last_success=now, failing_since=None, consecutive_failures=0,
+                       blocked_until=None, last_error=None)
+            if old != rec:
+                data[site] = rec
+                changed = True
+        if changed:
+            self.store.write_json("status.json", data)
 
     def fail(self, site: str, error: str) -> None:
         now = fmt(self.clock())

@@ -1,5 +1,6 @@
 """요청 간격·재시도·차단 감지·시간당 상한이 있는 HTTP 클라이언트."""
 import json
+import http.client
 import os
 import socket
 import time
@@ -92,32 +93,80 @@ def SITE_OF(url: str) -> str:
     raise ValueError(f"알 수 없는 호스트: {host!r}")
 
 
+def _read_response(resp):
+    deadline = time.monotonic() + TOTAL_TIMEOUT
+    chunks = []
+    while True:
+        if time.monotonic() > deadline:
+            raise socket.timeout(f"응답 전체 받기 {TOTAL_TIMEOUT}초 초과")
+        b = resp.read(65536)
+        if not b:
+            return b"".join(chunks)
+        chunks.append(b)
+
+
 def _default_transport(url, headers, timeout, data=None):
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            deadline = time.monotonic() + TOTAL_TIMEOUT
-            chunks = []
-            while True:
-                if time.monotonic() > deadline:
-                    raise socket.timeout(f"응답 전체 받기 {TOTAL_TIMEOUT}초 초과")
-                b = resp.read(65536)
-                if not b:
-                    return resp.status, b"".join(chunks)
-                chunks.append(b)
+            return resp.status, _read_response(resp)
     except urllib.error.HTTPError as e:
         return e.code, b""
+
+
+class _ReportTransport:
+    """한 구간의 멜론 곡별 리포트 요청에서 HTTPS 연결을 재사용한다."""
+
+    def __init__(self):
+        self.connection = None
+
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+    def __call__(self, url, headers, timeout, data=None):
+        parts = urlparse(url)
+        if (data is not None or parts.scheme != "https" or parts.netloc != "m2.melon.com"
+                or parts.path != "/m6/chart/song/chartReport.json"
+                or (urllib.request.getproxies().get("https") and not urllib.request.proxy_bypass(parts.hostname))):
+            return _default_transport(url, headers, timeout, data)
+
+        if self.connection is None:
+            self.connection = http.client.HTTPSConnection(parts.hostname, timeout=timeout)
+        path = parts.path + ("?" + parts.query if parts.query else "")
+        try:
+            self.connection.request("GET", path, headers=headers)
+            with self.connection.getresponse() as resp:
+                status = resp.status
+                if 200 <= status < 300:
+                    return status, _read_response(resp)
+                location = resp.getheader("Location")
+            self.close()
+            if status in (301, 302, 303, 307, 308) and location:
+                return _default_transport(urllib.parse.urljoin(url, location), headers, timeout)
+            return status, b""
+        except (OSError, http.client.HTTPException) as exc:
+            self.close()
+            if isinstance(exc, OSError):
+                raise
+            raise ConnectionError(str(exc)) from exc
 
 
 class Client:
     def __init__(self, state_path, transport=None, sleep=time.sleep,
                  clock=now_kst, dev=None):
         self.state_path = state_path
-        self.transport = transport or _default_transport
+        self._report_transport = _ReportTransport() if transport is None else None
+        self.transport = transport if transport is not None else self._report_transport
         self.sleep = sleep
         self.clock = clock
         self.dev = (os.environ.get("COLLECTOR_DEV") == "1") if dev is None else dev
         self._last = {}
+
+    def close(self):
+        if self._report_transport is not None:
+            self._report_transport.close()
 
     # --- 상한 상태 ---
     def _hour_key(self):
@@ -162,9 +211,15 @@ class Client:
         count = rec.get("count")
         return count if isinstance(count, int) else 0
 
-    def _count_in(self, key: str) -> None:
+    def _count_in(self, key: str, cap=None) -> None:
         state = self._load()
-        state[key] = {"hour": self._hour_key(), "count": self._polls_in(key) + 1}
+        hour = self._hour_key()
+        rec = state.get(key)
+        count = rec.get("count") if isinstance(rec, dict) and rec.get("hour") == hour else 0
+        count = count if isinstance(count, int) else 0
+        if cap is not None and count >= cap:
+            raise CapReached(f"{key} 시간당 상한 도달")
+        state[key] = {"hour": hour, "count": count + 1}
         self._save(state)
 
     def polls_this_hour(self) -> int:
@@ -180,10 +235,7 @@ class Client:
         self._count_in(GRAPH_POLLS_KEY)
 
     def _count(self, site):
-        state = self._load()
-        state[site] = {"hour": self._hour_key(),
-                       "count": self.requests_this_hour(site) + 1}
-        self._save(state)
+        self._count_in(site, self._cap(site))
 
     # --- 요청 ---
     def _request(self, url, headers, data):
@@ -200,8 +252,6 @@ class Client:
         for attempt in range(len(RETRY_DELAYS) + 1):
             if attempt:
                 self.sleep(RETRY_DELAYS[attempt - 1])
-            if self.requests_this_hour(site) >= self._cap(site):
-                raise CapReached(f"{site} 시간당 상한 도달")
             last = self._last.get(site)
             if last is not None:
                 remaining = GAPS.get(site, MIN_GAP) - (self.clock().timestamp() - last)

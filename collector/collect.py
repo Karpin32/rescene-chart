@@ -484,10 +484,9 @@ class _Run:
         self.res["done"].append("reports")
 
     def _predict_stop(self) -> bool:
-        """곡 요청 직전 확인: 시간 예산을 넘었거나, 멜론 남은 한도가 적거나, 차단 중이면 멈춘다."""
+        """시간 예산과 남은 한도를 확인한다. 차단 여부는 바로 이어지는 attempt에서 확인한다."""
         return ((self.client.clock() - self.slot).total_seconds() >= PREDICT_BUDGET_SECONDS
-                or self.client.remaining("melon") < PREDICT_RESERVE
-                or not self.status.can_request("melon"))
+                or self.client.remaining("melon") < PREDICT_RESERVE)
 
     def _blocked_times(self) -> list:
         """predict_state.json의 blocked_at 중 읽을 수 있는 항목만 [(원문, 시각)]으로. 최상위가 dict가 아니면 빈 상태."""
@@ -638,8 +637,7 @@ class _Run:
         if data is None:
             data = self.client.get_json(melon.report_url(t["song_id"]))
         r = melon.parse_report(data, day=self._report_day(data))
-        self.status.ok("melon")
-        self.status.ok("melon_reports")
+        self.status.ok_many("melon", "melon_reports")
         if t["reason"] != "top100":  # TOP100 나머지 곡은 곡마다 파일이 생기지 않게 predict 파일에만 남긴다
             self.store.append_report(r, self.slot)
         # 기록 시각은 구간 시각이 아니라 응답의 기준 시각이다. 기준 시각이 안 바뀐 응답을

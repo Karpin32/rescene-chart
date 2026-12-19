@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 from collector.alerts import Alerts
@@ -53,6 +54,19 @@ class StatusAlertsTest(unittest.TestCase):
         self.assertFalse(self.status.can_request("melon"))
         self.clock.advance(2)
         self.assertTrue(self.status.can_request("melon"))
+
+    def test_report_statuses_are_saved_once_per_changed_minute(self):
+        with mock.patch.object(self.store, "write_json", wraps=self.store.write_json) as write:
+            self.status.ok_many("melon", "melon_reports")
+            self.status.ok_many("melon", "melon_reports")
+            self.assertEqual(write.call_count, 1)
+            self.clock.advance(1)
+            self.status.ok_many("melon", "melon_reports")
+            self.assertEqual(write.call_count, 2)
+            self.status.fail("melon_reports", "timeout")
+            self.status.ok_many("melon", "melon_reports")
+            self.assertEqual(write.call_count, 4)
+        self.assertEqual(self.store.read_json("status.json", {})["melon_reports"]["consecutive_failures"], 0)
 
     def test_alert_opened_once_for_prolonged_failure(self):
         tr = FakeTransport()

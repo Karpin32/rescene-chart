@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime, timedelta
 import socket
 import urllib.error
+from unittest import mock
 
 from collector.timeutil import KST
 from collector.http import (BlockedError, CapReached, Client, FetchError,
@@ -256,6 +257,67 @@ class DefaultTransportTest(unittest.TestCase):
         from collector.http import TOTAL_TIMEOUT
         with self.assertRaises(socket.timeout):
             self._run([b"a"] * 100, [0] + [TOTAL_TIMEOUT + 1] * 100)
+
+    def test_report_connection_reuse_preserves_gap_and_counts(self):
+        from collector import http
+        env = Env()
+        connection = mock.MagicMock()
+        responses = []
+        for _ in range(2):
+            response = mock.MagicMock(status=200)
+            response.__enter__.return_value = response
+            response.read.side_effect = [b"{}", b""]
+            responses.append(response)
+        connection.getresponse.side_effect = responses
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(http.urllib.request, "getproxies", return_value={}), \
+                mock.patch.object(http.http.client, "HTTPSConnection", return_value=connection) as connect:
+            c = Client(os.path.join(tmp, "state.json"), sleep=env.sleep, clock=env.clock)
+            for sid in ("1", "2"):
+                self.assertEqual(c.get_json("https://m2.melon.com/m6/chart/song/chartReport.json?songId=" + sid), {})
+            self.assertEqual(connect.call_count, 1)
+            self.assertEqual(connection.request.call_count, 2)
+            self.assertEqual(c.requests_this_hour("melon"), 2)
+            self.assertEqual(env.sleeps, [0.5])
+            c.close()
+            connection.close.assert_called_once()
+
+    def test_report_connection_closes_on_block(self):
+        from collector import http
+        env = Env()
+        connection = mock.MagicMock()
+        response = mock.MagicMock(status=429)
+        response.__enter__.return_value = response
+        connection.getresponse.return_value = response
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(http.urllib.request, "getproxies", return_value={}), \
+                mock.patch.object(http.http.client, "HTTPSConnection", return_value=connection):
+            c = Client(os.path.join(tmp, "state.json"), sleep=env.sleep, clock=env.clock)
+            with self.assertRaises(BlockedError):
+                c.get("https://m2.melon.com/m6/chart/song/chartReport.json?songId=1")
+            self.assertEqual(c.requests_this_hour("melon"), 1)
+            connection.request.assert_called_once()
+            connection.close.assert_called_once()
+
+    def test_report_connection_reopens_after_disconnect(self):
+        from collector import http
+        env = Env()
+        first, second = mock.MagicMock(), mock.MagicMock()
+        first.getresponse.side_effect = http.http.client.RemoteDisconnected()
+        response = mock.MagicMock(status=200)
+        response.__enter__.return_value = response
+        response.read.side_effect = [b"{}", b""]
+        second.getresponse.return_value = response
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(http.urllib.request, "getproxies", return_value={}), \
+                mock.patch.object(http.http.client, "HTTPSConnection", side_effect=[first, second]) as connect:
+            c = Client(os.path.join(tmp, "state.json"), sleep=env.sleep, clock=env.clock)
+            self.assertEqual(c.get_json("https://m2.melon.com/m6/chart/song/chartReport.json?songId=1"), {})
+            self.assertEqual(c.requests_this_hour("melon"), 2)
+            self.assertEqual(connect.call_count, 2)
+            self.assertIn(5, env.sleeps)
+            first.close.assert_called_once()
+            c.close()
 
 
 if __name__ == "__main__":

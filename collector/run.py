@@ -116,7 +116,10 @@ def build(data: str, slot: datetime, offline: bool, clock):
 
 def execute_slot(slot, data, offline, clock, checkpoint=None) -> dict:
     client, store, status, alerts = build(data, slot, offline, clock)
-    return run_slot(slot, client, store, status, alerts, load_songs(), checkpoint=checkpoint)
+    try:
+        return run_slot(slot, client, store, status, alerts, load_songs(), checkpoint=checkpoint)
+    finally:
+        client.close()
 
 
 def summary(slot: datetime, res: dict) -> str:
