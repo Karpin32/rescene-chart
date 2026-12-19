@@ -330,7 +330,7 @@ def _file_hash(store, rel):
         return None
 
 
-def write_live(slot: datetime, store, songs) -> list:
+def write_live(slot: datetime, store, songs, now: datetime | None = None) -> list:
     """live 파일을 쓰고 쓴 경로를 돌려준다. 실패한 부분은 "failed:이름"으로 넣고 나머지는 계속한다.
     live/version.json은 항상 마지막."""
     out = []
@@ -351,10 +351,13 @@ def write_live(slot: datetime, store, songs) -> list:
         except Exception:
             out.append(f"failed:{name}")
     files = {}
-    for rel in ["latest.json"] + paths:
+    hour = _hour(slot)
+    hourly = [f"charts/{name}/{hour:%Y-%m-%d}/{hour:%H}.json" for name in ("melon_hot100_d100", "melon_realtime")]
+    for rel in ["latest.json"] + paths + hourly:
         hsh = _file_hash(store, rel)
         if hsh:
             files[rel] = hsh
     store.write_json("live/version.json", {"updated_at": fmt(slot.astimezone(KST)),
+                                           "published_at": (now or slot).astimezone(KST).isoformat(timespec="milliseconds"),
                                            "poll_ms": POLL_MS, "files": files})
     return paths + out + ["live/version.json"]

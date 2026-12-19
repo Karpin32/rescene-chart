@@ -997,14 +997,14 @@ class CollectTest(unittest.TestCase):
                        checkpoint=lambda: pushed.append(self.exists("users/2026-12-11/18.json")))
         return res, pushed
 
-    def test_users_checked_early_from_4_minutes_every_15s(self):
+    def test_users_checked_early_from_3_minutes_50_seconds(self):
         self.graph_slot_bodies()
         self.net.bodies.q["chart_graph"] = [cg_body("17:00"), cg_body("18:00")]
         res, pushed = self._run_00_with_push()
-        self.assertEqual(pushed, [False])  # 정각 차트를 먼저 올린 뒤(이용자수 전) 기다린다
+        self.assertEqual(pushed, [False, False, True])  # 초기 차트와 나머지 자료, 이용자수 공개
         self.assertEqual(self.net.calls.count("chart_graph"), 2)
-        self.assertIn(240.0, self.sleeps)  # 정각 + 4분까지
-        self.assertIn(15.0, self.sleeps)   # 15초 간격
+        self.assertIn(230.0, self.sleeps)  # 정각 + 3분 50초까지
+        self.assertIn(10.0, self.sleeps)   # 다음 확인은 4분경
         self.assertTrue(self.exists("users/2026-12-11/18.json"))
         self.assertIn("melon_chart_graph", res["done"])
         self.assertIsNotNone(self.read("live/users.json"))
@@ -1013,21 +1013,21 @@ class CollectTest(unittest.TestCase):
         self.graph_slot_bodies()
         old = fixtures("2026.12.11", "17:00")["top100"]
         new = fixtures("2026.12.11", "18:00")["top100"]
-        self.net.bodies.q["top100"] = [old, old, new]  # 정각 첫 확인·50초는 이전, 1분 10초에 바뀜
+        self.net.bodies.q["top100"] = [old, old, new]  # 정각 첫 확인·25초는 이전, 40초에 바뀜
         res, pushed = self._run_00_with_push()
         self.assertEqual(self.net.calls.count("top100"), 3)
-        self.assertIn(50.0, self.sleeps)
+        self.assertIn(25.0, self.sleeps)
         self.assertTrue(self.exists("charts/melon_top100/2026-12-11/18.json"))
         self.assertIn("melon_top100", res["done"])
-        self.assertEqual(len(pushed), 2)  # 정각 차트 먼저, TOP100 바뀐 뒤 한 번 더
+        self.assertEqual(len(pushed), 4)  # 멜론, 초기 자료, TOP100 갱신, 이용자수 공개
         tm = {r["item"]: r for r in self.read("timing/2026-12.json")}
         self.assertEqual(tm["melon_top100"]["stale_checks"], 2)
 
-    def test_top100_recheck_gives_up_after_5(self):
+    def test_top100_recheck_gives_up_after_6(self):
         self.graph_slot_bodies()
         self.net.bodies.q["top100"] = [fixtures("2026.12.11", "17:00")["top100"]]
         res, _ = self._run_00_with_push()
-        self.assertEqual(self.net.calls.count("top100"), 1 + 5)
+        self.assertEqual(self.net.calls.count("top100"), 1 + 6)
         self.assertFalse(self.exists("charts/melon_top100/2026-12-11/18.json"))
         self.assertNotIn("melon_top100", res["failed"])
 
@@ -1036,11 +1036,11 @@ class CollectTest(unittest.TestCase):
         self._run_00_with_push()
         self.assertEqual(self.net.calls.count("top100"), 1)
 
-    def test_users_early_gives_up_after_4_checks(self):
+    def test_users_early_gives_up_after_5_checks(self):
         self.graph_slot_bodies()
         self.net.bodies.q["chart_graph"] = [cg_body("17:00")]
         res, _ = self._run_00_with_push()
-        self.assertEqual(self.net.calls.count("chart_graph"), 4)
+        self.assertEqual(self.net.calls.count("chart_graph"), 5)
         self.assertFalse(self.exists("users/2026-12-11/18.json"))
         self.assertNotIn("melon_chart_graph", res["done"])
         self.assertNotIn("melon_chart_graph", res["failed"])
@@ -1050,7 +1050,7 @@ class CollectTest(unittest.TestCase):
         self.set_polls(MAX_POLLS_PER_HOUR, hour="2026-12-11T18")
         res, pushed = self._run_00_with_push()
         self.assertEqual(self.net.calls.count("chart_graph"), 0)
-        self.assertEqual(pushed, [False])
+        self.assertEqual(pushed, [False, False])
 
     def test_chart_graph_pending_at_05_when_not_updated(self):
         self.graph_slot_bodies()

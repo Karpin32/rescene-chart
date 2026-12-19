@@ -42,7 +42,7 @@ HOURLY_JOBS = (
 UNMATCHED_ONLY = ("vibe", "apple", "spotify")  # 미등록 알림 대신 _unmatched에만 기록
 GIVE_UP_MINUTE = 15
 DAWN_USERS_HOURS = range(2, 7)  # 02~06시: 멜론 그래프 rank_time은 01:00에 멈추지만 이용자수 통계는 그 시간 값으로 채워진다
-DAWN_HOURS = range(1, 8)  # 01~07시: 정각 차트가 갱신되지 않아도 실패가 아님
+DAWN_HOURS = range(1, 7)  # 01~06시: 07시 재개 구간은 정상 재확인한다.
 # 01:00~06:55: 멜론이 5분 그래프(HOT100·TOP100)를 주지 않는다("매일 오전 07시부터 제공"). 요청하지 않는다.
 FIVE_OFF_HOURS = range(1, 7)
 POLL_GAP = 5       # 갱신 전이면 같은 구간 안에서 이만큼(초) 쉬고 다시 확인
@@ -53,16 +53,16 @@ GRAPH_POLLS_PER_HOUR = 6  # 이용자수 그래프 재확인 시간당 상한(ht
 POLL_RESERVE = 40  # 멜론 남은 한도가 이 값 미만이면 재요청하지 않음
 # 재확인(정각·리포트·이용자수 그래프 합계) 시간당 총량 상한. 설계 최대 94회 + 35 (멜론 상한 450 계산은 http.py 주석).
 # 횟수는 http_state.json에 남아 실행이 바뀌어도 이어진다.
-MAX_POLLS_PER_HOUR = 44  # 35 + 정각 구간 이용자수 미리 확인 4회 + TOP100 다시 확인 5회
+MAX_POLLS_PER_HOUR = 44  # 항목별 재확인 횟수 변경에도 시간당 총량 상한 유지
 # 멜론 TOP100은 실시간 차트보다 약 1분 늦게 바뀐다(디시 첫 글 정각 뒤 1분 4~16초). 정각 첫 확인에서 아직이면
 # 정각 구간 안에서 이 시각(정각 뒤 초)에 다시 확인한다 (2026-12-12 결정).
-TOP100_RECHECK = (50, 70, 90, 120, 180)
-# 정각 구간(:00)에서 이용자수 그래프를 :05 구간보다 먼저 확인한다 (2026-12-12 결정: 4분부터 15초 간격).
+TOP100_RECHECK = (25, 40, 50, 70, 120, 180)
+# 정각 구간(:00)에서 3분 50초와 4분경부터 15초 간격으로 이용자수를 확인한다.
 # 멜론은 정각 뒤 약 3분 50초~5분 20초에 갱신한다(디시 첫 글 기준). :05 구간이 늦지 않게 4분 50초까지만.
-USERS_EARLY_FROM = timedelta(minutes=4)
+USERS_EARLY_FROM = timedelta(minutes=3, seconds=50)
 USERS_EARLY_UNTIL = timedelta(minutes=4, seconds=50)
 USERS_EARLY_GAP = 15
-USERS_EARLY_MAX = 4
+USERS_EARLY_MAX = 5
 # 30·40·50분 구간의 TOP100 100곡 리포트 배치
 PREDICT_MINUTES = (30, 40, 50)
 PREDICT_LIMIT_FULL = 100
@@ -160,7 +160,7 @@ class _Run:
         return False
 
     # ---- 정각 차트 ----
-    def hourly(self) -> None:
+    def hourly(self, after_melon=None) -> None:
         hour = self.slot.replace(minute=0, second=0, microsecond=0)
         todo = [job for job in HOURLY_JOBS
                 if not (self.store.has_hour_graph(hour) if job.platform is None
@@ -175,7 +175,7 @@ class _Run:
                 self.attempt(confirm.name, "melon", lambda: self._hourly_one(confirm, hour, data),
                              job_key=confirm.name)
                 hold = _kst(data["rank_time"]) < hour and self.slot.minute < GIVE_UP_MINUTE
-        for job in melon_jobs + others:
+        for job in melon_jobs:
             if job is confirm:
                 continue
             if hold and job in melon_jobs:
@@ -183,6 +183,11 @@ class _Run:
             else:
                 self.attempt(job.name, SITE_OF(job.url), lambda job=job: self._hourly_one(job, hour),
                              job_key=job.name)
+        if after_melon and any(job.name in self.res["done"] for job in melon_jobs if job.platform == "melon"):
+            after_melon()
+        for job in others:
+            self.attempt(job.name, SITE_OF(job.url), lambda job=job: self._hourly_one(job, hour),
+                         job_key=job.name)
 
     def _poll_hourly(self, job: HourlyJob, hour: datetime):
         """멜론 실시간 차트를 받아 새 정각이 될 때까지 같은 구간 안에서 짧게 다시 받는다.
@@ -346,14 +351,14 @@ class _Run:
         return {**g, "rank_time": fmt(hour), "melon_rank_time": g["rank_time"]}
 
     def users_early(self) -> bool:
-        """정각 구간에서 4분부터 15초 간격으로 이용자수 그래프를 확인한다. 새 값을 저장했으면 True.
+        """정각 구간에서 3분 50초부터 이용자수 그래프를 확인한다. 새 값을 저장했으면 True.
 
         통계까지 찬 새 값만 저장한다(아니면 :05 구간이 이어서 받는다). 재확인 총량(_can_poll)을 지킨다."""
         hour = self.slot.replace(minute=0, second=0, microsecond=0)
         if self.store.has_chart_graph(hour):
             return False
         at = hour + USERS_EARLY_FROM
-        for _ in range(USERS_EARLY_MAX):
+        for i in range(USERS_EARLY_MAX):
             now = self.client.clock()
             if now < at:
                 self.client.sleep((at - now).total_seconds())
@@ -380,7 +385,7 @@ class _Run:
                 self.store.save_chart_graph(g)
                 self.res["done"].append("melon_chart_graph")
                 return True
-            at = self.client.clock() + timedelta(seconds=USERS_EARLY_GAP)
+            at = self.client.clock() + timedelta(seconds=10 if i == 0 else USERS_EARLY_GAP)
         return False
 
     def _chart_graph_run(self, hour: datetime) -> None:
@@ -603,7 +608,7 @@ class _Run:
     def _push_early(self) -> None:
         """받은 데까지 live 파일을 만들고 먼저 올린다. 실패해도 배치는 계속한다."""
         try:
-            live.write_live(self.slot, self.store, self.songs)
+            live.write_live(self.slot, self.store, self.songs, self.client.clock())
             self.checkpoint()
         except Exception:
             self.res["failed"].append("predict:early_push")
@@ -678,7 +683,7 @@ def _write_outputs(run, slot, store, status, songs) -> None:
     except Exception:  # latest.json 실패가 알림·정리를 막지 않게
         run.res["failed"].append("latest")
     try:
-        for x in live.write_live(slot, store, songs):
+        for x in live.write_live(slot, store, songs, run.client.clock()):
             if x.startswith("failed:"):
                 run.res["failed"].append("live:" + x[7:])
     except Exception:  # live 파일 실패가 알림·정리를 막지 않게
@@ -691,12 +696,22 @@ def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=No
     반환 {"done": [...], "skipped": [...], "failed": [...]}."""
     run = _Run(slot, client, store, status, alerts, songs, env, checkpoint)
     jobs = due_jobs(slot)
+
+    def publish_melon():
+        _write_outputs(run, slot, store, status, songs)
+        if checkpoint:
+            _push(run, checkpoint, "melon:early_push")
+
     if "hourly" in jobs:
-        run.hourly()
+        run.hourly(publish_melon if checkpoint else None)
     if "reports" in jobs:
         run.attempt("reports", "melon", run.reports, job_key="melon_reports")
     if "hourly" in jobs:
+        hour = slot.replace(minute=0, second=0, microsecond=0)
+        had_users = store.has_chart_graph(hour)
         run.chart_graph()
+        if checkpoint and not had_users and store.has_chart_graph(hour):
+            publish_melon()
     if "five" in jobs and slot.hour in FIVE_OFF_HOURS:
         run.res["skipped"] += ["five:dawn", "top_five:dawn"]
     elif "five" in jobs:
@@ -719,10 +734,10 @@ def run_slot(slot, client, store, status, alerts, songs, env=None, checkpoint=No
             _push(run, checkpoint, "hourly:early_push")
         if need_top and run.top100_early():
             _write_outputs(run, slot, store, status, songs)
-            if need_users:
-                _push(run, checkpoint, "top100:early_push")
+            _push(run, checkpoint, "top100:early_push")
         if need_users and run.users_early():
             _write_outputs(run, slot, store, status, songs)
+            _push(run, checkpoint, "users:early_push")
     alerts.sync(status.alerts_needed())
     if slot.hour == 4 and slot.minute == 0:
         store.prune(slot.date())

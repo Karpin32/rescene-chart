@@ -307,6 +307,15 @@ class LiveTest(unittest.TestCase):
         self.assertRegex(v["files"]["live/top100.json"], r"^[0-9a-f]{12}$")
         self.assertRegex(v["files"]["latest.json"], r"^[0-9a-f]{12}$")
 
+    def test_write_live_tracks_fresh_hourly_melon_snapshots(self):
+        self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
+        self.store.write_json("charts/melon_hot100_d100/2026-12-11/20.json", {"entries": []})
+        self.store.write_json("charts/melon_realtime/2026-12-11/20.json", {"entries": []})
+        live.write_live(kst(2026, 12, 11, 20, 0), self.store, SONGS)
+        files = self.store.read_json("live/version.json", {})["files"]
+        self.assertIn("charts/melon_hot100_d100/2026-12-11/20.json", files)
+        self.assertIn("charts/melon_realtime/2026-12-11/20.json", files)
+
     def test_write_live_skips_missing_parts(self):
         self.put_top("2026-12-11T20:00+09:00", [entry(1, "A")])
         paths = live.write_live(kst(2026, 12, 11, 20, 35), self.store, SONGS)
