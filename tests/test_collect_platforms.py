@@ -306,7 +306,7 @@ class PlatformsTest(unittest.TestCase):
         self.run_at(22, 10)
         latest = self.read("latest.json")
         plat = latest["platforms"]
-        self.assertEqual(len(plat), 26)
+        self.assertEqual(len(plat), 27)
         keys = {"melon_top100", "melon_daily", "genie_realtime", "genie_daily", "flo_24h", "vibe_today",
                 "bugs_realtime", "bugs_daily", "apple_kr", "spotify_kr_daily", "youtube_kr_weekly"}
         for song in plat.values():

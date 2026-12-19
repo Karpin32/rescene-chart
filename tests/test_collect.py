@@ -143,14 +143,14 @@ class CollectTest(unittest.TestCase):
         self.assertTrue({*HOURLY, "melon_hot100_graph", "five", "reports"} <= set(res["done"]))
         latest = self.read("latest.json")
         self.assertEqual(latest["updated_at"], "2026-12-10T22:00+09:00")
-        self.assertEqual(len(latest["songs"]), 26)
+        self.assertEqual(len(latest["songs"]), 27)
         self.assertEqual(latest["songs"]["with"]["ranks"]["melon_top100"],
                          {"rank": 5, "rank_change": latest["songs"]["with"]["ranks"]["melon_top100"]["rank_change"],
                           "time": "2026-12-10T22:00+09:00"})
         self.assertEqual(set(latest["songs"]["with"]["ranks"]), set(HOURLY))
         self.assertIsNone(latest["songs"]["yoyo"]["ranks"]["melon_top100"])
         self.assertEqual(latest["sources"]["melon"]["status"], "ok")
-        self.assertEqual(len(latest["platforms"]), 26)
+        self.assertEqual(len(latest["platforms"]), 27)
         self.assertEqual(latest["notice"], "멜론·벅스·플로·지니·바이브·애플 뮤직·스포티파이·유튜브(수동 입력)의 데이터이며 "
                                            "각 서비스와 제휴 관계가 아닙니다.")
 

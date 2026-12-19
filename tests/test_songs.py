@@ -18,8 +18,8 @@ def entry(rank, song_id, title="x", artist="x", artist_ids=None):
 
 
 class SongsTest(unittest.TestCase):
-    def test_loads_26_songs(self):
-        self.assertEqual(len(load_songs()), 26)
+    def test_loads_27_songs(self):
+        self.assertEqual(len(load_songs()), 27)
 
     def test_yoyo_has_two_melon_ids(self):
         m = song_by_melon_id(load_songs())
@@ -28,7 +28,7 @@ class SongsTest(unittest.TestCase):
 
     def test_keys_unique_and_follow_rule(self):
         keys = [s["key"] for s in load_songs()]
-        self.assertEqual(len(set(keys)), 26)
+        self.assertEqual(len(set(keys)), 27)
         for k in ("love-attack", "with", "lucky-you", "백화요란", "yoyo", "in-my-lotion"):
             self.assertIn(k, keys)
 
@@ -44,6 +44,11 @@ class SongsTest(unittest.TestCase):
     def test_match_by_title_when_no_platform_id(self):
         e = entry(5, "999", "LOVE ATTACK", "RESCENE (리센느)")
         self.assertEqual(match_entry(load_songs(), e, "bugs")["key"], "love-attack")
+
+    def test_minami_farewell_matches_id_and_group_artist(self):
+        self.assertEqual(match_entry(load_songs(), entry(19, "604375371"), "melon")["key"], "minami-farewell")
+        self.assertEqual(match_entry(load_songs(), entry(19, "123", "날 위한 이별", "미나미 of RESCENE"), "bugs")["key"], "minami-farewell")
+        self.assertIsNone(match_entry(load_songs(), entry(19, "456", "날 위한 이별", "김혜림"), "bugs"))
 
     def test_no_match_for_other_artist_same_title(self):
         e = entry(5, "999", "Mood", "다른가수")
